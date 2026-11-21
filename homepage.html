@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meridian Business Banking</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:#1e232c;
+    --deep:#181c24;
+    --surface:#252b36;
+    --blue:#1c69d4;
+    --blue-h:#2a7ae8;
+    --blue-d:#154f9f;
+    --blue-t:#e8f0fc;
+    --blue-l:#6aa5ee;
+    /* Shades of gray instead of pure black */
+    --ink:#2f3640;
+    --ink-soft:#4a5362;
+    --muted:#677284;
+    --muted-d:#b4bcc8;
+    --light-text:#f1f4f8;
+    --line:#e1e5eb;
+    --line-d:rgba(241,244,248,.14);
+    --r-md:20px;
+    --r-lg:32px;
+    --shadow:0 0 0 1px rgba(47,54,64,.04), 0 4px 12px rgba(47,54,64,.06), 0 12px 28px rgba(47,54,64,.08);
+    box-sizing:border-box;
+    padding-top:env(safe-area-inset-top,0px);
+    padding-bottom:env(safe-area-inset-bottom,0px);
+  }
+  html {
+    scroll-behavior:smooth;
+    scroll-padding-top:calc(env(safe-area-inset-top,0px) + 96px);
+  }
+  *, *::before, *::after { box-sizing:inherit; }
+  body {
+    margin:0;
+    background:#ffffff;
+    color:var(--ink);
+    font-family:"Inter",system-ui,sans-serif;
+    line-height:1.5;
+    overflow-x:hidden;
+  }
+  .wrap { max-width:1160px; margin:0 auto; padding:0 24px; }
+  .num { font-variant-numeric:tabular-nums; }
+  a { color:inherit; }
+  h1,h2,h3 { line-height:1.12; margin:0; font-weight:700; color:var(--ink); }
+  h2 { font-size:clamp(30px,4.4vw,44px); letter-spacing:-.02em; }
+  h3 { font-size:20px; letter-spacing:-.01em; }
+  p { margin:0; color:var(--ink-soft); }
+  .lead { font-size:18px; color:var(--muted); max-width:540px; }
+
+  /* Dark sections use soft light-gray text */
+  .dk, .dk h1, .dk h2, .dk h3 { color:var(--light-text); }
+  .dk p, .dk .lead { color:var(--muted-d); }
+
+  /* Buttons */
+  .btn {
+    display:inline-block;
+    padding:15px 28px;
+    font:600 15px "Inter",sans-serif;
+    text-decoration:none;
+    text-align:center;
+    color:#f8fafc;
+    border-radius:9999px;
+    border:1px solid var(--blue);
+    background:var(--blue);
+    transition:background .2s ease, border-color .2s ease, color .2s ease, transform .2s ease;
+  }
+  .btn:hover { background:var(--blue-h); border-color:var(--blue-h); transform:translateY(-1px); }
+  .btn:active { background:var(--blue-d); border-color:var(--blue-d); transform:translateY(0); }
+
+  .btn.white {
+    background:#ffffff;
+    border-color:#ffffff;
+    color:var(--ink);
+  }
+  .btn.white:hover {
+    background:#f1f4f8;
+    border-color:#f1f4f8;
+    color:var(--ink);
+  }
+
+  .btn:focus-visible, a:focus-visible, input:focus-visible { outline:2px solid var(--blue-l); outline-offset:3px; }
+  .btns { display:flex; gap:12px; flex-wrap:wrap; margin-top:28px; }
+  .head { margin-bottom:44px; }
+  .head .lead { margin-top:14px; }
+
+  .row { display:flex; justify-content:space-between; gap:16px; padding:13px 0; border-top:1px solid var(--line); font-size:15px; color:var(--ink); }
+  .row span:last-child { font-weight:600; color:var(--ink); }
+
+  .pill { display:inline-block; margin-top:4px; font-size:12px; font-weight:600; padding:3px 10px; border-radius:9999px; background:var(--blue-t); color:var(--blue-d); }
+  .list { list-style:none; padding:0; margin:26px 0 0; display:grid; gap:14px; color:var(--ink-soft); }
+  .dk .list { color:var(--muted-d); }
+  .list li { padding-left:28px; position:relative; }
+  .list li::before { content:""; position:absolute; left:0; top:9px; width:12px; height:12px; border-radius:50%; background:var(--blue); }
+  .dk .list li::before { background:var(--blue-l); }
+
+  /* Navbar: white border removed, shadow around */
+  .navwrap {
+    position:fixed;
+    top:calc(env(safe-area-inset-top,0px) + 8px);
+    left:0;
+    right:0;
+    z-index:50;
+    display:flex;
+    justify-content:center;
+    padding:12px 16px 0;
+    pointer-events:none;
+  }
+  nav {
+    pointer-events:auto;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:6px;
+    width:min(100%, calc(660px + 20vw));
+    padding:8px 8px 8px 24px;
+    border-radius:9999px;
+    background:rgba(255,255,255,.78);
+    -webkit-backdrop-filter:blur(18px) saturate(170%);
+    backdrop-filter:blur(18px) saturate(170%);
+    border:none;
+    box-shadow:0 8px 32px rgba(47,54,64,.16), 0 2px 8px rgba(47,54,64,.08);
+  }
+  .logo { font-weight:700; font-size:20px; text-decoration:none; letter-spacing:-.01em; color:var(--ink); }
+  .logo i { display:inline-block; width:12px; height:12px; border-radius:50%; background:var(--blue); margin-right:8px; }
+  .links { display:flex; gap:4px; }
+  .nl { padding:10px 16px; border-radius:9999px; font-size:15px; font-weight:600; text-decoration:none; color:var(--muted); transition:background .2s ease, color .2s ease; }
+  .nl:hover { background:rgba(47,54,64,.07); color:var(--ink); }
+  nav .btn { padding:11px 24px; }
+
+  /* 1) Hero Section: No sticky parallax, left covers 50%, right image extended 10% wider on the left */
+  .hero {
+    position:relative;
+    height:100svh;
+    min-height:640px;
+    background:#ffffff;
+    display:grid;
+    grid-template-columns:50% 50%;
+    align-items:stretch;
+  }
+  .lp {
+    height:100%;
+    border-radius:0 0 var(--r-lg) 0;
+    color:var(--light-text);
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:flex-start;
+    text-align:left;
+    padding:96px clamp(26px, 4vw, 56px) 48px;
+    background:radial-gradient(at 70% 50%, rgba(28,105,212,.52) 0%, rgba(30,35,44,0) 68%), var(--bg);
+  }
+  .lp h1 { font-size:clamp(32px,3.6vw,50px); letter-spacing:-.025em; max-width:490px; color:var(--light-text); }
+  .lp p { color:var(--muted-d); margin-top:16px; font-size:18px; max-width:430px; }
+  .lp .btns { justify-content:flex-start; }
+
+  .pic-wrap {
+    height:100%;
+    padding:76px 14px 16px 0;
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    overflow:visible;
+  }
+  /* 2) Width increased by 10% on the left (extends slightly left past the right-column boundary) */
+  .pic {
+    position:relative;
+    width:calc(min(610px, 98%) * 1.10);
+    margin-left:calc(min(610px, 98%) * -0.10);
+    height:min(580px, 86svh);
+    border-radius:var(--r-lg);
+    overflow:hidden;
+    background:var(--blue-t);
+    box-shadow:var(--shadow);
+  }
+  .pic img {
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    object-position:center 22%;
+    display:block;
+  }
+  .chip {
+    position:absolute;
+    z-index:2;
+    left:20px;
+    top:20px;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:10px 18px 10px 12px;
+    border-radius:9999px;
+    font-size:14px;
+    font-weight:600;
+    color:var(--ink);
+    background:rgba(255,255,255,.88);
+    -webkit-backdrop-filter:blur(14px);
+    backdrop-filter:blur(14px);
+    box-shadow:var(--shadow);
+  }
+  .chip i { width:12px; height:12px; border-radius:50%; background:var(--blue); }
+
+  main {
+    position:relative;
+    display:flex;
+    flex-direction:column;
+    gap:48px;
+    padding-top:32px;
+    padding-bottom:56px;
+    background:#ffffff;
+  }
+
+  /* 2nd Section: Card Fan */
+  #products {
+    position:relative;
+    border-radius:var(--r-lg);
+    background:#ffffff;
+  }
+  .fan { height:260vh; position:relative; }
+  .stage {
+    position:sticky;
+    top:0;
+    height:100svh;
+    min-height:640px;
+    overflow:hidden;
+    border-radius:var(--r-lg);
+    background:radial-gradient(at 50% 70%, rgba(28,105,212,.08) 0%, rgba(255,255,255,0) 60%), #ffffff;
+  }
+  .stage .hd { position:absolute; top:clamp(88px,14vh,130px); left:0; right:0; text-align:center; padding:0 24px; }
+  .stage .hd .lead { margin:14px auto 0; }
+  .fc3 {
+    position:absolute;
+    left:50%;
+    top:66%;
+    width:min(340px,72vw);
+    height:280px;
+    padding:30px;
+    border-radius:28px;
+    color:var(--light-text);
+    will-change:transform;
+    background:radial-gradient(at 70% 40%, rgba(28,105,212,.48) 0%, rgba(30,35,44,0) 70%), var(--bg);
+    border:1px solid rgba(241,244,248,.14);
+    box-shadow:0 30px 60px -24px rgba(47,54,64,.42);
+  }
+  .fc3 i { display:block; width:36px; height:6px; border-radius:9999px; background:var(--blue-l); margin-bottom:20px; }
+  .fc3 h3 { color:var(--light-text); }
+  .fc3 p { color:var(--muted-d); margin-top:10px; }
+  .fc3 a { display:inline-block; margin-top:18px; font-weight:600; color:var(--blue-l); text-decoration:none; }
+  .rm .fan { height:auto; }
+  .rm .stage { height:700px; }
+
+  /* 3rd Section: Sticky photo keeps clear distance from navbar */
+  .scroll-showcase {
+    background:#ffffff;
+    padding:96px 0 96px;
+  }
+  .showcase-grid {
+    display:grid;
+    grid-template-columns:1.38fr 0.82fr;
+    gap:56px;
+    align-items:start;
+  }
+  .photo-sticky-col {
+    position:sticky;
+    top:96px;
+    width:100%;
+    max-width:672px;
+    height:610px;
+  }
+  .photo-frame {
+    position:relative;
+    width:100%;
+    height:100%;
+    border-radius:var(--r-lg);
+    overflow:hidden;
+    background:#f4f6f9;
+    border:1px solid var(--line);
+    box-shadow:var(--shadow);
+  }
+  .photo-slide {
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    opacity:0;
+    transform:scale(1.04);
+    transition:opacity .65s cubic-bezier(.22,1,.36,1), transform .75s cubic-bezier(.22,1,.36,1);
+    pointer-events:none;
+  }
+  .photo-slide.active {
+    opacity:1;
+    transform:scale(1);
+  }
+  .photo-caption {
+    position:absolute;
+    left:20px;
+    right:20px;
+    bottom:20px;
+    z-index:3;
+    padding:12px 18px;
+    border-radius:14px;
+    background:rgba(255,255,255,.88);
+    -webkit-backdrop-filter:blur(12px);
+    backdrop-filter:blur(12px);
+    border:1px solid var(--line);
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    font-size:13px;
+    font-weight:600;
+    color:var(--ink);
+  }
+  .step-dots { display:flex; gap:6px; }
+  .step-dots span {
+    width:8px;
+    height:8px;
+    border-radius:9999px;
+    background:rgba(103,114,132,.3);
+    transition:width .3s ease, background .3s ease;
+  }
+  .step-dots span.active {
+    width:24px;
+    background:var(--blue);
+  }
+
+  .text-scroll-col {
+    display:flex;
+    flex-direction:column;
+  }
+  .text-step {
+    min-height:76vh;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    padding:40px 0;
+    opacity:.35;
+    transition:opacity .45s ease;
+  }
+  .text-step.active {
+    opacity:1;
+  }
+  .step-badge {
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    width:fit-content;
+    padding:6px 14px;
+    border-radius:9999px;
+    background:var(--blue-t);
+    color:var(--blue-d);
+    font-size:13px;
+    font-weight:600;
+    margin-bottom:18px;
+  }
+  .text-step h2 {
+    margin-bottom:16px;
+  }
+
+  /* 4th Section: Dark background, rounded corners on all 4 sides, chart comes from left, text on right dissolves on scroll */
+  .dark-split {
+    margin:0 24px;
+    border-radius:var(--r-lg);
+    padding:104px 0;
+    background:radial-gradient(at 75% 50%, rgba(28,105,212,.36) 0%, rgba(30,35,44,0) 62%), var(--bg);
+    box-shadow:var(--shadow);
+  }
+  .split .wrap { display:grid; grid-template-columns:1fr 1fr; gap:64px; align-items:center; }
+  .split .lead { margin-top:16px; }
+  .panel { background:#ffffff; border:1px solid var(--line); border-radius:var(--r-md); padding:28px; box-shadow:var(--shadow); }
+  .panel h3 { font-size:16px; margin-bottom:8px; color:var(--ink); }
+
+  .dark-split .panel.fcast {
+    background:#ffffff;
+    border-color:#e1e5eb;
+    box-shadow:0 20px 44px rgba(15,19,26,.28);
+  }
+  .dark-split .fcast .t { color:var(--muted); }
+  .dark-split .fcast .bal { color:var(--ink); }
+  .dark-split .fcast .bal small { color:var(--muted); }
+  .dark-split .fcast .row,
+  .dark-split .fcast .row span:last-child { color:var(--ink); border-color:var(--line); }
+
+  .slide-from-left {
+    opacity:0;
+    transform:translateX(-72px);
+    transition:opacity .85s cubic-bezier(.22,1,.36,1), transform .85s cubic-bezier(.22,1,.36,1);
+  }
+  .slide-from-left.in-view {
+    opacity:1;
+    transform:translateX(0);
+  }
+
+  .dissolve-right {
+    opacity:0;
+    filter:blur(10px);
+    transform:translateY(16px);
+    transition:opacity .9s cubic-bezier(.22,1,.36,1), filter .9s cubic-bezier(.22,1,.36,1), transform .9s cubic-bezier(.22,1,.36,1);
+  }
+  .dissolve-right.in-view {
+    opacity:1;
+    filter:blur(0);
+    transform:translateY(0);
+  }
+
+  /* Headings & subheadings animation on scroll */
+  .anim-heading {
+    opacity:0;
+    transform:translateY(22px);
+    filter:blur(4px);
+    transition:opacity .75s cubic-bezier(.22,1,.36,1), transform .75s cubic-bezier(.22,1,.36,1), filter .75s cubic-bezier(.22,1,.36,1);
+  }
+  .anim-subheading {
+    opacity:0;
+    transform:translateY(16px);
+    filter:blur(3px);
+    transition:opacity .85s cubic-bezier(.22,1,.36,1) .12s, transform .85s cubic-bezier(.22,1,.36,1) .12s, filter .85s cubic-bezier(.22,1,.36,1) .12s;
+  }
+  .anim-heading.in-view,
+  .anim-subheading.in-view {
+    opacity:1;
+    transform:translateY(0);
+    filter:blur(0);
+  }
+
+  .fcast .t { color:var(--muted); font-size:14px; }
+  .fcast .bal { font-size:40px; font-weight:700; letter-spacing:-.02em; margin:2px 0 10px; color:var(--ink); }
+  .fcast .bal small { font-size:20px; font-weight:400; color:var(--muted); }
+  .tag { display:inline-block; padding:3px 12px; border-radius:9999px; font-size:13px; font-weight:600; background:var(--blue-t); color:var(--blue-d); }
+  .bars { display:flex; align-items:flex-end; gap:8px; height:84px; margin:22px 0 8px; }
+  .bars i { flex:1; background:var(--blue); border-radius:8px 8px 4px 4px; }
+  .bars i:nth-child(n+6) { background:var(--blue-l); }
+
+  /* Pricing Card Section: Scroll-reveal animation on cards */
+  .gp {
+    margin:0 24px;
+    border-radius:var(--r-lg);
+    padding:96px 0;
+    background:#f4f6f9;
+  }
+  .plans { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  .plan {
+    padding:32px;
+    background:#ffffff;
+    border:1px solid var(--line);
+    border-radius:var(--r-md);
+    display:flex;
+    flex-direction:column;
+    opacity:0;
+    transform:translateY(32px) scale(0.97);
+    filter:blur(6px);
+    transition:opacity .8s cubic-bezier(.22,1,.36,1), transform .8s cubic-bezier(.22,1,.36,1), filter .8s cubic-bezier(.22,1,.36,1);
+  }
+  .plan:nth-child(2) { transition-delay:.1s; }
+  .plan:nth-child(3) { transition-delay:.2s; }
+  .plan.in-view {
+    opacity:1;
+    transform:translateY(0) scale(1);
+    filter:blur(0);
+  }
+  .plan.f { border:2px solid var(--blue); box-shadow:var(--shadow); }
+  .price { font-size:44px; font-weight:700; letter-spacing:-.02em; margin:12px 0 4px; color:var(--ink); }
+  .price small { font-size:15px; font-weight:400; color:var(--muted); }
+  .plan ul { list-style:none; padding:0; margin:22px 0 30px; display:grid; gap:10px; color:var(--muted); flex:1; }
+
+  /* Last section before footer: Reassembles/dissolves IN upon scrolling into view */
+  .pn.g3 {
+    margin:0 24px;
+    border-radius:var(--r-lg);
+    background:radial-gradient(at 50% 50%, rgba(28,105,212,.42) 0%, rgba(30,35,44,0) 68%), var(--bg);
+    text-align:center;
+    padding:120px 24px;
+    overflow:hidden;
+    box-shadow:var(--shadow);
+  }
+  .g3 .lead { margin:18px auto 0; }
+  .thanos-target {
+    position:relative;
+    display:inline-block;
+    max-width:760px;
+    opacity:0;
+    filter:blur(16px);
+    transform:translate3d(44px, -24px, 0) scale(0.95);
+    will-change:transform, opacity, filter;
+    transition:opacity .95s cubic-bezier(.22,1,.36,1), filter .95s cubic-bezier(.22,1,.36,1), transform .95s cubic-bezier(.22,1,.36,1);
+  }
+  .thanos-target.in-view {
+    opacity:1;
+    filter:blur(0);
+    transform:translate3d(0, 0, 0) scale(1);
+  }
+  .thanos-dust {
+    position:absolute;
+    inset:-16px -24px;
+    pointer-events:none;
+    opacity:0.9;
+    transform:translate3d(56px, -28px, 0);
+    background-image:
+      radial-gradient(circle, rgba(241,244,248,.85) 1.5px, transparent 1.5px),
+      radial-gradient(circle, rgba(106,165,238,.75) 1px, transparent 1px),
+      radial-gradient(circle, rgba(180,188,200,.6) 1.5px, transparent 1.5px);
+    background-size:28px 28px, 19px 19px, 37px 37px;
+    background-position:0 0, 12px 8px, 21px 17px;
+    transition:opacity .95s cubic-bezier(.22,1,.36,1), transform .95s cubic-bezier(.22,1,.36,1);
+  }
+  .thanos-target.in-view .thanos-dust {
+    opacity:0;
+    transform:translate3d(0, 0, 0);
+  }
+
+  .search { display:flex; align-items:center; gap:8px; max-width:520px; margin:32px auto 0; padding:8px 8px 8px 28px; border-radius:9999px; background:#ffffff; box-shadow:var(--shadow); }
+  .search input { flex:1; min-width:0; border:0; background:transparent; font:400 16px "Inter",sans-serif; color:var(--ink); }
+  .search input::placeholder { color:var(--muted); }
+  .search input:focus-visible { outline:none; }
+  .search .btn { padding:14px 26px; }
+
+  /* Footer with text scroll animation */
+  .ft { position:relative; z-index:2; background:#ffffff; border-top:1px solid var(--line); padding:56px 0 40px; font-size:14px; color:var(--muted); }
+  .fg { display:grid; grid-template-columns:1.4fr 1fr 1fr 1fr; gap:32px; }
+  .fg b { display:block; color:var(--ink); margin-bottom:10px; font-size:14px; }
+  .fg a { display:block; padding:4px 0; text-decoration:none; color:var(--muted); }
+  .fg a:hover { color:var(--ink); text-decoration:underline; }
+  .legal { margin-top:40px; padding-top:20px; border-top:1px solid var(--line); font-size:13px; color:var(--muted); }
+
+  .ft-anim {
+    opacity:0;
+    transform:translateY(18px);
+    filter:blur(4px);
+    transition:opacity .75s cubic-bezier(.22,1,.36,1), transform .75s cubic-bezier(.22,1,.36,1), filter .75s cubic-bezier(.22,1,.36,1);
+  }
+  .fg > div:nth-child(2) .ft-anim { transition-delay:.06s; }
+  .fg > div:nth-child(3) .ft-anim { transition-delay:.12s; }
+  .fg > div:nth-child(4) .ft-anim { transition-delay:.18s; }
+  .legal.ft-anim { transition-delay:.24s; }
+  .ft-anim.in-view {
+    opacity:1;
+    transform:translateY(0);
+    filter:blur(0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .slide-from-left, .dissolve-right, .anim-heading, .anim-subheading, .plan, .thanos-target, .ft-anim {
+      opacity:1 !important;
+      filter:none !important;
+      transform:none !important;
+      transition:none !important;
+    }
+    .thanos-dust { display:none; }
+  }
+
+  @media (max-width:860px) {
+    nav { width:100%; padding-left:18px; }
+    .links { display:none; }
+    .hero { height:auto; min-height:0; grid-template-columns:1fr; }
+    .lp { min-height:auto; padding:112px 24px 52px; border-radius:0 0 var(--r-lg) 0; }
+    .pic-wrap { height:auto; padding:28px 20px; justify-content:center; }
+    .pic { width:min(460px, 98%); margin-left:0; height:auto; aspect-ratio:4 / 3.6; }
+    .showcase-grid, .split .wrap, .plans { grid-template-columns:1fr; }
+    .photo-sticky-col { position:relative; top:0; max-width:100%; height:420px; margin-bottom:24px; }
+    .text-step { min-height:auto; padding:28px 0; opacity:1; }
+    .split .wrap { gap:40px; }
+    .dark-split, .gp, .pn.g3 { margin-left:16px; margin-right:16px; }
+    .pn.g3, .dark-split, .gp, .scroll-showcase { padding-top:68px; padding-bottom:68px; }
+    .fg { grid-template-columns:1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="navwrap">
+  <nav aria-label="Main">
+    <a class="logo" href="#"><i></i>Meridian</a>
+    <div class="links">
+      <a class="nl" href="#products">Products</a>
+      <a class="nl" href="#payments">Payments</a>
+      <a class="nl" href="#growth">Growth</a>
+      <a class="nl" href="#pricing">Pricing</a>
+    </div>
+    <a href="#" class="btn">Open account</a>
+  </nav>
+</div>
+
+<!-- 1) Hero Section: No sticky parallax, left covers 50%, right image extended 10% wider on the left -->
+<header class="hero">
+  <div class="lp">
+    <h1>Business banking that keeps up with your cash flow</h1>
+    <p>Open an account online, pay suppliers anywhere, and see every balance in one place.</p>
+    <div class="btns">
+      <a href="#" class="btn">Open an account</a>
+      <a href="#pricing" class="btn white">See pricing</a>
+    </div>
+  </div>
+  <div class="pic-wrap">
+    <div class="pic">
+      <div class="chip"><i></i>Your dedicated account manager</div>
+      <img src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=1400&q=85" alt="Dedicated business account manager smiling in a modern office">
+    </div>
+  </div>
+</header>
+
+<main>
+<!-- 2nd Section: Card Fan -->
+<section id="products">
+  <div class="fan" id="fan">
+    <div class="stage">
+      <div class="hd">
+        <h2 class="anim-heading">Everything your business needs to move money</h2>
+        <p class="lead anim-subheading">Three products, one login. Keep scrolling to lay them out.</p>
+      </div>
+      <div class="fc3">
+        <i></i>
+        <h3>Business accounts</h3>
+        <p>Multi-currency accounts with sub-accounts for teams, projects and taxes.</p>
+        <a href="#">Explore accounts</a>
+      </div>
+      <div class="fc3">
+        <i></i>
+        <h3>Payments</h3>
+        <p>Pay suppliers and get paid by clients with clear fees and live exchange rates.</p>
+        <a href="#">Explore payments</a>
+      </div>
+      <div class="fc3">
+        <i></i>
+        <h3>Cards and spend</h3>
+        <p>Physical and virtual cards with limits, receipts and approvals built in.</p>
+        <a href="#">Explore cards</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3rd Section: Sticky photo keeps clear distance from navbar -->
+<section class="scroll-showcase" id="payments">
+  <div class="wrap showcase-grid">
+    <div class="photo-sticky-col">
+      <div class="photo-frame">
+        <img class="photo-slide active" src="https://images.unsplash.com/photo-1556761175-5973dc0f32e7?auto=format&fit=crop&w=1200&q=85" alt="Finance team reviewing global supplier transfers">
+        <img class="photo-slide" src="https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1200&q=85" alt="Real-time analytics and multi-step approval workflows">
+        <img class="photo-slide" src="https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1200&q=85" alt="Automated accounting reconciliation on laptop">
+        <div class="photo-caption">
+          <span id="photo-label">01 · Global Batch Payments</span>
+          <div class="step-dots" id="step-dots">
+            <span class="active"></span>
+            <span></span>
+            <span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="text-scroll-col">
+      <article class="text-step active" data-index="0" data-label="01 · Global Batch Payments">
+        <span class="step-badge">Step 01 · Global Transfers</span>
+        <h2 class="anim-heading">Pay anyone, anywhere, without the surprise fees</h2>
+        <p class="lead anim-subheading">See the exact cost and live FX rate before you send, then upload a batch of international supplier invoices and settle them in a single click.</p>
+        <ul class="list">
+          <li>Send payments in 40+ currencies at transparent mid-market rates</li>
+          <li>Upload CSV or PDF invoices and pay dozens of vendors at once</li>
+        </ul>
+      </article>
+
+      <article class="text-step" data-index="1" data-label="02 · Smart Team Approvals">
+        <span class="step-badge">Step 02 · Spend Controls</span>
+        <h2 class="anim-heading">Set custom approval rules by amount and department</h2>
+        <p class="lead anim-subheading">Keep every outgoing transfer safe with role-based permissions, dual-signoff thresholds, and instant mobile notifications for finance leads.</p>
+        <ul class="list">
+          <li>Require multi-level sign-off on high-value wire transfers</li>
+          <li>Assign dedicated virtual cards with automatic monthly caps</li>
+        </ul>
+      </article>
+
+      <article class="text-step" data-index="2" data-label="03 · Automated Bookkeeping">
+        <span class="step-badge">Step 03 · Live Reconciliation</span>
+        <h2 class="anim-heading">Sync every transaction directly with your accounting stack</h2>
+        <p class="lead anim-subheading">Eliminate manual month-end data entry. Every receipt, tax code, and settlement status flows automatically into Xero, QuickBooks, or NetSuite.</p>
+        <ul class="list">
+          <li>Real-time two-way ledger sync with zero duplicate entries</li>
+          <li>Instant audit-ready PDF statements and payment proofs</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- 4th Section: Dark background, rounded corners on all 4 sides, chart comes from left, text on right dissolves on scroll -->
+<section class="dark-split dk split" id="growth">
+  <div class="wrap">
+    <div class="panel fcast slide-from-left" aria-label="Example cash forecast">
+      <div class="t">Expected cash in 90 days</div>
+      <div class="bal num">$164,900<small>.00</small></div>
+      <span class="tag num">+$36,450 vs today</span>
+      <div class="bars" aria-hidden="true">
+        <i style="height:38%"></i><i style="height:46%"></i><i style="height:52%"></i><i style="height:60%"></i>
+        <i style="height:66%"></i><i style="height:74%"></i><i style="height:82%"></i><i style="height:92%"></i>
+      </div>
+      <div class="row"><span>Invoices due to you</span><span class="num">+$42,300.00</span></div>
+      <div class="row"><span>Bills due from you</span><span class="num">−$18,950.00</span></div>
+    </div>
+    <div class="dissolve-right">
+      <h2 class="anim-heading">Know where your money will be before it moves</h2>
+      <p class="lead anim-subheading">Forecast cash weeks ahead and set aside tax and savings automatically, so growth never catches you short.</p>
+      <ul class="list">
+        <li>Automatic pots for tax, payroll and savings</li>
+        <li>Alerts when a balance will run low</li>
+        <li>One-click reports for your accountant</li>
+      </ul>
+      <div class="btns"><a href="#" class="btn">See how it works</a></div>
+    </div>
+  </div>
+</section>
+
+<!-- Pricing Card Section with Scroll-reveal animation on cards -->
+<section class="gp" id="pricing">
+  <div class="wrap">
+    <div class="head">
+      <h2 class="anim-heading">Simple pricing that scales with you</h2>
+      <p class="lead anim-subheading">No setup fees. Change plans whenever your business changes.</p>
+    </div>
+    <div class="plans">
+      <div class="plan">
+        <h3 class="anim-heading">Starter</h3>
+        <div class="price num">$0<small> / month</small></div>
+        <p class="anim-subheading" style="color:var(--muted)">For new and small businesses.</p>
+        <ul>
+          <li>One business account</li>
+          <li>Two team cards</li>
+          <li>Domestic payments</li>
+        </ul>
+        <a href="#" class="btn">Get started</a>
+      </div>
+      <div class="plan f">
+        <h3 class="anim-heading">Growth</h3>
+        <div class="price num">$29<small> / month</small></div>
+        <p class="anim-subheading" style="color:var(--muted)">For teams that pay across borders.</p>
+        <ul>
+          <li>Multi-currency accounts</li>
+          <li>Unlimited virtual cards</li>
+          <li>Batch payments and approvals</li>
+        </ul>
+        <a href="#" class="btn">Choose Growth</a>
+      </div>
+      <div class="plan">
+        <h3 class="anim-heading">Scale</h3>
+        <div class="price num">$99<small> / month</small></div>
+        <p class="anim-subheading" style="color:var(--muted)">For finance teams with custom needs.</p>
+        <ul>
+          <li>Dedicated account manager</li>
+          <li>Custom approval flows</li>
+          <li>API access</li>
+        </ul>
+        <a href="#" class="btn">Talk to us</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Last section before footer: Reassembles/dissolves IN upon scrolling into view -->
+<section class="pn g3 dk" id="security">
+  <div class="wrap">
+    <div class="thanos-target">
+      <div class="thanos-dust" aria-hidden="true"></div>
+      <h2 class="anim-heading">Bank with a team that protects your money</h2>
+      <p class="lead anim-subheading">Two-step sign-in, payment approvals and real-time alerts come on every plan.</p>
+      <div class="search">
+        <input type="email" placeholder="Work email" aria-label="Work email">
+        <a href="#" class="btn">Get started</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- Footer with text scroll animation -->
+<footer class="ft">
+  <div class="wrap">
+    <div class="fg">
+      <div class="ft-anim">
+        <a class="logo" href="#" style="color:var(--ink)"><i></i>Meridian</a>
+        <p style="margin-top:10px;max-width:260px">Business banking for growing companies.</p>
+      </div>
+      <div class="ft-anim"><b>Products</b><a href="#products">Accounts</a><a href="#payments">Payments</a><a href="#products">Cards</a></div>
+      <div class="ft-anim"><b>Company</b><a href="#">About</a><a href="#">Careers</a><a href="#pricing">Pricing</a></div>
+      <div class="ft-anim"><b>Support</b><a href="#">Help centre</a><a href="#security">Security</a><a href="#">Contact us</a></div>
+    </div>
+    <div class="legal ft-anim">© 2026 Meridian. All rights reserved. Privacy · Terms</div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  /* 2nd Section Card Fan */
+  var fan = document.getElementById("fan"), cards = [].slice.call(fan.querySelectorAll(".fc3"));
+  var ease = function (f) { return f * f * (3 - 2 * f); };
+  function place(q) {
+    var w = cards[0].offsetWidth, dx = Math.min(w + 24, (innerWidth - w) / 2 - 8);
+    [-1, 0, 1].forEach(function (side, i) {
+      var el = cards[i], k = Math.abs(side);
+      var x = side * (26 + (dx - 26) * q), y = k * (16 * (1 - q)), r = side * 7 * (1 - q), s = 1 - k * .06 * (1 - q);
+      el.style.transform = "translate(-50%,-50%) translate(" + x + "px," + y + "px) rotate(" + r + "deg) scale(" + s + ")";
+      el.style.zIndex = k ? 1 : 3;
+    });
+  }
+  function onScrollFan() {
+    var r = fan.getBoundingClientRect(), p = Math.min(1, Math.max(0, -r.top / (r.height - innerHeight)));
+    place(ease(Math.min(1, p / 0.7)));
+  }
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { document.body.classList.add("rm"); place(1); }
+  else { onScrollFan(); addEventListener("scroll", onScrollFan, { passive: true }); addEventListener("resize", onScrollFan); }
+
+  /* 3rd Section: Scroll-synced Left Photo + Right Text Steps */
+  var steps = [].slice.call(document.querySelectorAll(".text-step"));
+  var slides = [].slice.call(document.querySelectorAll(".photo-slide"));
+  var dots = [].slice.call(document.querySelectorAll("#step-dots span"));
+  var photoLabel = document.getElementById("photo-label");
+
+  if (steps.length && slides.length) {
+    var stepObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          var idx = parseInt(entry.target.getAttribute("data-index"), 10);
+          steps.forEach(function (s, i) { s.classList.toggle("active", i === idx); });
+          slides.forEach(function (img, i) { img.classList.toggle("active", i === idx); });
+          dots.forEach(function (d, i) { d.classList.toggle("active", i === idx); });
+          if (photoLabel) photoLabel.textContent = entry.target.getAttribute("data-label");
+        }
+      });
+    }, {
+      rootMargin: "-35% 0px -35% 0px",
+      threshold: 0.1
+    });
+
+    steps.forEach(function (step) { stepObserver.observe(step); });
+  }
+
+  /* Scroll Reveal Observer for Headings, Subheadings, Chart, Text, Pricing Cards, Last Section, and Footer Text */
+  var animTargets = [].slice.call(document.querySelectorAll(".anim-heading, .anim-subheading, .slide-from-left, .dissolve-right, .plan, .thanos-target, .ft-anim"));
+  if (animTargets.length) {
+    var animObserver = new IntersectionObserver(function (entries, obs) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("in-view");
+          obs.unobserve(entry.target);
+        }
+      });
+    }, {
+      threshold: 0.14,
+      rootMargin: "0px 0px -24px 0px"
+    });
+
+    animTargets.forEach(function (el) { animObserver.observe(el); });
+  }
+})();
+</script>
+</body>
+</html>
