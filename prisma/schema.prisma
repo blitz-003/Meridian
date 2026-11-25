@@ -1,0 +1,410 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  CUSTOMER
+  STAFF
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+}
+
+enum AccountType {
+  SAVINGS
+  CURRENT
+  BUSINESS
+}
+
+enum AccountStatus {
+  ACTIVE
+  FROZEN
+  INACTIVE
+}
+
+enum TransactionType {
+  DEPOSIT
+  WITHDRAWAL
+  FUND_TRANSFER
+  LOAN_DISBURSEMENT
+  LOAN_REPAYMENT
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum MoneyRequestType {
+  DEPOSIT
+  WITHDRAWAL
+}
+
+enum MoneyRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LoanStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  ACTIVE
+  COMPLETED
+}
+
+enum RepaymentStatus {
+  SCHEDULED
+  UPCOMING
+  PAID
+  OVERDUE
+}
+
+enum FlagReason {
+  LARGE_TRANSACTION
+  RAPID_TRANSFERS
+  NEW_RECIPIENT
+  FAILED_PIN
+  OTHER
+}
+
+enum FlagSource {
+  STAFF
+  AUTOMATIC
+}
+
+enum FlagStatus {
+  OPEN
+  CLEARED
+}
+
+model User {
+  id                   String             @id @default(cuid())
+  name                 String
+  email                String             @unique
+  phone                String?
+  nationalIdHash       String?
+  passwordHash         String
+  pinHash              String
+  role                 Role               @default(CUSTOMER)
+  status               UserStatus         @default(ACTIVE)
+  verificationStatus   VerificationStatus @default(PENDING)
+  failedLoginAttempts  Int                @default(0)
+  failedPinAttempts    Int                @default(0)
+  lockedUntil          DateTime?
+  mustChangePin        Boolean            @default(false)
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  accounts             BankAccount[]
+  initiatedTransactions Transaction[]     @relation("InitiatedTransactions")
+  moneyRequests        MoneyRequest[]     @relation("CustomerMoneyRequests")
+  decidedRequests      MoneyRequest[]     @relation("DecidedMoneyRequests")
+  loans                Loan[]
+  loanNotes            LoanNote[]
+  flags                Flag[]             @relation("FlaggedBy")
+  notifications        Notification[]
+  auditLogs            AuditLog[]
+  settingsUpdated      BankSettings[]     @relation("BankSettingsUpdatedBy")
+  nextAuthAccounts     NextAuthAccount[]
+  sessions             Session[]
+}
+
+model BankAccount {
+  id                    String        @id @default(cuid())
+  number                String        @unique
+  customerId            String
+  type                  AccountType
+  status                AccountStatus @default(ACTIVE)
+  balanceCents          Int           @default(0)
+  dailyLimitCents       Int
+  perTransferLimitCents Int
+  minimumBalanceCents   Int
+  openedAt              DateTime      @default(now())
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  customer              User          @relation(fields: [customerId], references: [id])
+  outgoingTransactions  Transaction[] @relation("FromAccount")
+  incomingTransactions  Transaction[] @relation("ToAccount")
+  ledgerEntries         LedgerEntry[]
+  moneyRequests         MoneyRequest[]
+  loans                 Loan[]
+
+  @@index([customerId, status])
+  @@index([type])
+  @@map("accounts")
+}
+
+model Transaction {
+  id                String            @id @default(cuid())
+  reference         String            @unique
+  type              TransactionType
+  status            TransactionStatus @default(PENDING)
+  amountCents       Int
+  feeCents          Int               @default(0)
+  description       String
+  fromAccountId     String?
+  toAccountId       String?
+  initiatedByUserId String
+  idempotencyKey    String?           @unique
+  failureReason     String?
+  reversedAt        DateTime?
+  loanId            String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  fromAccount       BankAccount?      @relation("FromAccount", fields: [fromAccountId], references: [id])
+  toAccount         BankAccount?      @relation("ToAccount", fields: [toAccountId], references: [id])
+  initiatedBy       User              @relation("InitiatedTransactions", fields: [initiatedByUserId], references: [id])
+  ledgerEntries     LedgerEntry[]
+  flags             Flag[]
+  disbursedLoan     Loan?             @relation("DisbursementTransaction")
+  repaymentLoan     Loan?             @relation("LoanRepayments", fields: [loanId], references: [id])
+  repaymentItem     RepaymentScheduleItem?
+  notifications     Notification[]
+
+  @@index([fromAccountId, createdAt])
+  @@index([toAccountId, createdAt])
+  @@index([status, createdAt])
+  @@index([type, createdAt])
+}
+
+model LedgerEntry {
+  id               String          @id @default(cuid())
+  transactionId    String
+  accountId        String
+  direction        LedgerDirection
+  amountCents      Int
+  balanceAfterCents Int
+  createdAt        DateTime        @default(now())
+
+  transaction      Transaction     @relation(fields: [transactionId], references: [id])
+  account          BankAccount     @relation(fields: [accountId], references: [id])
+
+  @@index([transactionId])
+  @@index([accountId, createdAt])
+}
+
+model MoneyRequest {
+  id              String             @id @default(cuid())
+  reference       String             @unique
+  type            MoneyRequestType
+  status          MoneyRequestStatus @default(PENDING)
+  customerId      String
+  accountId       String
+  amountCents     Int
+  requestDate     DateTime
+  description     String?
+  decidedByUserId String?
+  decisionReason  String?
+  decidedAt       DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  customer        User               @relation("CustomerMoneyRequests", fields: [customerId], references: [id])
+  account         BankAccount        @relation(fields: [accountId], references: [id])
+  decidedBy       User?              @relation("DecidedMoneyRequests", fields: [decidedByUserId], references: [id])
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([type, status])
+}
+
+model Loan {
+  id                       String        @id @default(cuid())
+  customerId               String
+  accountId                String
+  type                     String
+  status                   LoanStatus    @default(PENDING)
+  requestedAmountCents     Int
+  approvedAmountCents      Int?
+  months                   Int
+  interestRateBps          Int           @default(0)
+  monthlyIncomeCents       Int
+  employmentStatus         String
+  description              String
+  rejectionReason          String?
+  decidedByUserId          String?
+  decidedAt                DateTime?
+  disbursementTransactionId String?      @unique
+  createdAt                DateTime      @default(now())
+  updatedAt                DateTime      @updatedAt
+
+  customer                 User          @relation(fields: [customerId], references: [id])
+  account                  BankAccount   @relation(fields: [accountId], references: [id])
+  disbursementTransaction  Transaction?  @relation("DisbursementTransaction", fields: [disbursementTransactionId], references: [id])
+  schedule                 RepaymentScheduleItem[]
+  repayments               Transaction[] @relation("LoanRepayments")
+  notes                    LoanNote[]
+  notifications            Notification[]
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model RepaymentScheduleItem {
+  id               String          @id @default(cuid())
+  loanId           String
+  sequence         Int
+  dueDate          DateTime
+  amountCents      Int
+  principalCents   Int
+  interestCents    Int
+  balanceAfterCents Int
+  status           RepaymentStatus @default(SCHEDULED)
+  transactionId    String?         @unique
+  paidAt           DateTime?
+
+  loan             Loan            @relation(fields: [loanId], references: [id])
+  transaction      Transaction?    @relation(fields: [transactionId], references: [id])
+
+  @@unique([loanId, sequence])
+  @@index([loanId, dueDate])
+}
+
+model LoanNote {
+  id        String   @id @default(cuid())
+  loanId    String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  loan      Loan     @relation(fields: [loanId], references: [id])
+  author    User     @relation(fields: [authorId], references: [id])
+
+  @@index([loanId, createdAt])
+}
+
+model Flag {
+  id             String     @id @default(cuid())
+  transactionId  String
+  reason         FlagReason
+  note           String?
+  flaggedByUserId String?
+  source         FlagSource @default(STAFF)
+  status         FlagStatus @default(OPEN)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  transaction    Transaction @relation(fields: [transactionId], references: [id])
+  flaggedBy      User?       @relation("FlaggedBy", fields: [flaggedByUserId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([transactionId])
+}
+
+model Notification {
+  id                   String   @id @default(cuid())
+  userId               String
+  type                 String
+  title                String
+  body                 String
+  relatedTransactionId String?
+  relatedLoanId        String?
+  readAt               DateTime?
+  createdAt            DateTime @default(now())
+
+  user                 User        @relation(fields: [userId], references: [id])
+  relatedTransaction   Transaction? @relation(fields: [relatedTransactionId], references: [id])
+  relatedLoan          Loan?        @relation(fields: [relatedLoanId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+model BankSettings {
+  id                           String   @id @default("default")
+  dailyTransferLimitCents      Int
+  maximumSingleTransactionCents Int
+  minimumBalanceCents          Int
+  transferFeeCents             Int
+  staffApprovalLimitCents      Int
+  requirePin                   Boolean  @default(true)
+  requireTwoFactor             Boolean  @default(false)
+  sessionTimeoutMinutes        Int      @default(30)
+  failedLoginLockCount         Int      @default(5)
+  rulesJson                    Json
+  updatedById                  String?
+  createdAt                    DateTime @default(now())
+  updatedAt                    DateTime @updatedAt
+
+  updatedBy User? @relation("BankSettingsUpdatedBy", fields: [updatedById], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  action     String
+  entityType String
+  entityId   String
+  beforeJson Json?
+  afterJson  Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor      User     @relation(fields: [actorId], references: [id])
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+}
+
+model NextAuthAccount {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("nextauth_accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
