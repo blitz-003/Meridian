@@ -1,6 +1,6 @@
 # Meridian Bank – UX specification
 
-Eleven pages, described one by one. Build any page from its own description plus design.md. Colors, type, radii, shadows, animation timing and component styling come from design.md; this document says what is on each page, where it sits, what it says and what happens when you use it.
+Twelve screens, described one by one. Build any page from its own description plus design.md. Colors, type, radii, shadows, animation timing and component styling come from design.md; this document says what is on each page, where it sits, what it says and what happens when you use it.
 
 ## 1. Homepage (public marketing page)
 
@@ -149,6 +149,44 @@ Eleven pages, described one by one. Build any page from its own description plus
 ### Motion
 
 - Heading blur-rises, paragraph follows 0.12s later, bullets rise one after another 0.1s apart. The form card enters with the card reveal. The error box fades in over 0.3s. The button lifts 1px on hover and darkens on press.
+
+## 2a. Registration (public)
+
+### Purpose
+
+- Public self-service account opening at `/register`. No sign-in, sidebar or navbar; the visitor supplies only an email, username and password, then is signed in automatically after success.
+- Remaining customer details are completed by server defaults: the username becomes the display name, a `SAVINGS` account opens automatically, a temporary PIN is created, and phone/national ID stay empty.
+- The new customer starts `ACTIVE` with verification `PENDING` and `mustChangePin: true`. Pending verification does not gate login. Staff can verify the identity later through customer management.
+- Full viewport height with vertical scrolling on small screens.
+
+### Layout
+
+- The same two-column shell as the login page: dark brand panel on the left with only the bottom-right corner rounded, white form panel on the right, centered form column up to 400px wide.
+- Left panel: white logo pinned top-left, heading “Your account starts here”, white paragraph “Enter your email and username, choose a password, and start banking in minutes.”, and three white bullets: “Your account details are completed automatically”; “Identity review can follow after you sign in”; “Your password is hashed on the server”. No gray text on the dark panel.
+- Right panel: title “Create your account” with the line “Enter your details and choose a password.” A “Back to homepage” link sits in the top-right and a “Sign in” link sits below the form.
+
+### Form, top to bottom
+
+- Email pill input.
+- Username pill input.
+- Password pill input with a Show/Hide text button and the hint “At least 8 characters.”
+- Re-enter password pill input sharing the password visibility toggle.
+- Full-width primary button “Create account” with 15px vertical padding.
+- 16px between fields. Server validation messages appear in red under the matching field with a soft red border; general failures appear in the same soft red error box as the login page, between the form fields and the button.
+
+### Behaviour
+
+- `?callbackUrl=` is accepted only when it is a same-site internal path; otherwise the customer goes to `/customer/overview`.
+- Submitting sends `POST /api/auth/register` with only `email`, `username`, `password` and `confirmPassword`. While either the request or automatic sign-in runs, the button reads “Creating account…”, is disabled and cannot be pressed twice.
+- Validation errors are rendered from `error.fieldErrors`; `EMAIL_EXISTS` shows “A user with this email already exists.” under Email. A missing seeded system actor or network failure shows a clear general error and leaves the form filled in.
+- On success the page calls `signIn('credentials', { redirect: false, email, password, role: 'CUSTOMER' })`, then replaces the current history entry with the internal callback URL or `/customer/overview` and refreshes the route.
+- If registration succeeds but sign-in fails, the form stays visible with “Your account was created, but automatic sign-in failed. Please sign in.” and a link to `/login`; no customer data is silently discarded.
+- Pressing Enter in any field submits the form. Tab order follows the visual field order, then Show/Hide buttons, Create account, Sign in and Back to homepage.
+
+### Responsive and motion
+
+- Below 860px the columns stack: dark header first with logo, heading and paragraph, then the white form with 32px padding at up to 400px wide; the bullet list is hidden and “Back to homepage” moves to the dark header in white.
+- Reveal and error animations match the login page; reduced motion shows everything immediately.
 
 ## 3. Customer – Overview (signed in, role: Customer)
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import {
   Bar,
   BarChart,
@@ -68,6 +69,14 @@ function BarTooltip({ active, payload, label }: { active?: boolean; payload?: Ar
   );
 }
 
+function Reveal({ index, children }: { index: number; children: ReactNode }) {
+  return (
+    <div className="reveal" style={{ animationDelay: `${index * 0.1}s` }}>
+      {children}
+    </div>
+  );
+}
+
 export function AdminOverview() {
   const [period, setPeriod] = useState('6m');
   const { data, isLoading, isError, refetch, isFetching } = useGetAdminAnalyticsQuery({ period });
@@ -81,6 +90,7 @@ export function AdminOverview() {
   const attention = data?.needsAttention ?? [];
   const recent = data?.recentActivity ?? [];
   const volumeTotal = volume.reduce((sum, point) => sum + point.value, 0);
+  const netFlowCents = flows.reduce((sum, point) => sum + point.deposits - point.withdrawals, 0) * 100;
   const hasAnyData = volume.length + distribution.length + flows.length + activity.length > 0;
 
   return (
@@ -101,24 +111,36 @@ export function AdminOverview() {
 
       <div id="summary" className="scroll-mt-32">
         {isLoading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, index) => <SkeletonBlock key={index} className="h-[116px] w-full" />)}
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Reveal key={index} index={index}>
+                  <SkeletonBlock className="h-[116px] w-full" />
+                </Reveal>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Reveal key={index} index={index + 4}>
+                  <SkeletonBlock className="h-[116px] w-full" />
+                </Reveal>
+              ))}
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {stats.slice(0, 4).map((stat) => (
-                <StatCard key={stat.label} label={stat.label} value={stat.value} caption={stat.caption} />
+              {stats.slice(0, 4).map((stat, index) => (
+                <Reveal key={stat.label} index={index}>
+                  <StatCard label={stat.label} value={stat.value} caption={stat.caption} />
+                </Reveal>
               ))}
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {stats.slice(4, 6).map((stat) => (
-                <StatCard key={stat.label} label={stat.label} value={stat.value} caption={stat.caption} />
-              ))}
-              {stats.slice(6, 8).map((stat) => (
-                <a key={stat.label} href={stat.href ?? '/admin/approvals'}>
-                  <StatCard label={stat.label} value={stat.value} caption={stat.caption} />
-                </a>
+              {stats.slice(4).map((stat, index) => (
+                <Reveal key={stat.label} index={index + 4}>
+                  <StatCard label={stat.label} value={stat.value} caption={stat.caption} href={stat.href} />
+                </Reveal>
               ))}
             </div>
           </div>
@@ -132,6 +154,7 @@ export function AdminOverview() {
       ) : null}
 
       <div className={`grid grid-cols-1 gap-4 lg:grid-cols-[1.6fr_1fr] ${isFetching ? 'opacity-70' : 'opacity-100'} transition-opacity`}>
+        <Reveal index={8}>
         <ChartCard
           id="volume"
           title="Monthly transaction volume"
@@ -160,7 +183,9 @@ export function AdminOverview() {
             </div>
           )}
         </ChartCard>
+        </Reveal>
 
+        <Reveal index={9}>
         <ChartCard id="accounts" title="Account distribution" subtitle="By account type">
           {isLoading ? (
             <Skeleton className="h-[170px] w-full" />
@@ -177,22 +202,28 @@ export function AdminOverview() {
                       {item.label}
                     </span>
                     <span className="tabular muted">
-                      {Math.round(item.share * 100)}% · {formatCompactMoney(item.valueCents)}
+                      {item.share}% · {item.valueCents.toLocaleString('en-US')} accounts
                     </span>
                   </div>
                 ))}
                 <div className="flex items-center justify-between border-t border-line pt-3 text-sm font-bold">
                   <span>Total</span>
-                  <span className="tabular">{formatCompactMoney(distribution.reduce((sum, item) => sum + item.valueCents, 0))}</span>
+                  <span className="tabular">{distribution.reduce((sum, item) => sum + item.valueCents, 0).toLocaleString('en-US')}</span>
                 </div>
               </div>
             </div>
           )}
         </ChartCard>
+        </Reveal>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.6fr_1fr]">
-        <ChartCard title="Deposits vs withdrawals" subtitle="Money in and out per month, in millions">
+        <Reveal index={10}>
+        <ChartCard
+          title="Deposits vs withdrawals"
+          subtitle="Money in and out per month, in millions"
+          value={`${netFlowCents >= 0 ? '+' : '-'}${formatCompactMoney(Math.abs(netFlowCents))} net inflow`}
+        >
           {isLoading ? (
             <Skeleton className="h-[190px] w-full" />
           ) : flows.length === 0 ? (
@@ -226,7 +257,9 @@ export function AdminOverview() {
             </div>
           )}
         </ChartCard>
+        </Reveal>
 
+        <Reveal index={11}>
         <ChartCard id="loans" title="Loan approval statistics" value={`${loans.reduce((sum, item) => sum + item.count, 0).toLocaleString()} applications`}>
           {isLoading ? (
             <Skeleton className="h-[190px] w-full" />
@@ -234,24 +267,23 @@ export function AdminOverview() {
             <EmptyState title="No data for this period." />
           ) : (
             <div className="space-y-5">
-              {loans.map((item) => {
-                const share = item.share <= 1 ? Math.round(item.share * 100) : Math.round(item.share);
-                return (
-                  <div key={item.label}>
-                    <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className="font-semibold">{item.label}</span>
-                      <span className="tabular muted">{item.count} · {share}%</span>
-                    </div>
-                    <div className="mt-2"><ProgressBar value={share} color={item.color} /></div>
+              {loans.map((item) => (
+                <div key={item.label}>
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="font-semibold">{item.label}</span>
+                    <span className="tabular muted">{item.count.toLocaleString('en-US')} · {item.share}%</span>
                   </div>
-                );
-              })}
+                  <div className="mt-2"><ProgressBar value={item.share} color={item.color} /></div>
+                </div>
+              ))}
             </div>
           )}
         </ChartCard>
+        </Reveal>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.6fr_1fr]">
+        <Reveal index={12}>
         <ChartCard title="Monthly banking activity" subtitle="New accounts opened per month">
           {isLoading ? (
             <Skeleton className="h-[170px] w-full" />
@@ -265,7 +297,9 @@ export function AdminOverview() {
             />
           )}
         </ChartCard>
+        </Reveal>
 
+        <Reveal index={13}>
         <ChartCard title="Needs your attention">
           {isLoading ? (
             <Skeleton className="h-[170px] w-full" />
@@ -274,19 +308,21 @@ export function AdminOverview() {
           ) : (
             <div className="divide-y divide-line">
               {attention.map((item) => (
-                <a key={item.label} href={item.href} className="flex items-center justify-between gap-4 py-4 transition-colors hover:bg-blue-tint/40">
+                <Link key={item.label} href={item.href} className="flex items-center justify-between gap-4 py-4 transition-colors hover:bg-blue-tint/40">
                   <span className="flex items-baseline gap-3">
                     <span className="text-[22px] font-bold tabular">{item.count}</span>
                     <span className="text-sm text-ink-soft">{item.label}</span>
                   </span>
                   <span className="btn btn-ghost btn-sm">Open</span>
-                </a>
+                </Link>
               ))}
             </div>
           )}
         </ChartCard>
+        </Reveal>
       </div>
 
+      <Reveal index={14}>
       <ChartCard title="Recent activity">
         {isLoading ? (
           <div className="space-y-3">
@@ -308,6 +344,7 @@ export function AdminOverview() {
           </div>
         )}
       </ChartCard>
+      </Reveal>
     </div>
   );
 }

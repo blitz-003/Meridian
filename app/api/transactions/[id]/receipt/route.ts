@@ -40,7 +40,7 @@ function buildReceiptPdf(tx: any) {
   return Buffer.from(pdf, 'utf8');
 }
 
-export async function POST(_: Request, { params }: { params: Promise<{ id: string }> }) {
+async function buildReceipt(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireUser();
     const { id } = await params;
@@ -56,4 +56,12 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
   } catch (error) {
     return handleApiError(error);
   }
+}
+
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  return buildReceipt(request, context);
+}
+
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+  return buildReceipt(request, context);
 }

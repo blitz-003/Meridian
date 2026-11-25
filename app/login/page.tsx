@@ -17,6 +17,13 @@ const roleLabels: Record<Role, string> = {
   ADMIN: 'Admin'
 };
 
+function safeDestination(value: string | null, role: Role) {
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
+    return ROLE_HOME[role] || ROLE_HOME.CUSTOMER;
+  }
+  return value;
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
@@ -43,7 +50,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (status !== 'authenticated') return;
     const sessionRole = (session?.user as unknown as { role?: Role } | undefined)?.role ?? 'CUSTOMER';
-    router.replace(callbackUrl || ROLE_HOME[sessionRole] || ROLE_HOME.CUSTOMER);
+    router.replace(safeDestination(callbackUrl, sessionRole));
   }, [status, session, callbackUrl, router]);
 
   useEffect(() => {
@@ -100,7 +107,7 @@ export default function LoginPage() {
       });
 
       if (result?.ok && !result.error) {
-        router.push(callbackUrl || ROLE_HOME[role]);
+        router.push(safeDestination(callbackUrl, role));
         router.refresh();
         return;
       }
@@ -157,10 +164,10 @@ export default function LoginPage() {
           <h1 className="max-w-[490px] text-[32px] font-bold leading-[1.12] tracking-[-.025em] text-white min-[860px]:text-[clamp(32px,3.6vw,50px)]">
             Welcome back to your money
           </h1>
-          <p className="reveal mt-4 max-w-[430px] text-[18px] text-muted-d" style={{ animationDelay: '.17s' }}>
+          <p className="reveal mt-4 max-w-[430px] text-[18px] text-white" style={{ animationDelay: '.17s' }}>
             Check balances, send transfers and track loans from one secure place.
           </p>
-          <ul className="mt-7 hidden gap-3.5 text-[15px] text-muted-d min-[860px]:grid">
+          <ul className="mt-7 hidden gap-3.5 text-[15px] text-white min-[860px]:grid">
             {['Two-step confirmation on sensitive actions', 'Instant alerts when money moves', 'Every action checked on the server'].map(
               (bullet, index) => (
                 <li
@@ -245,6 +252,13 @@ export default function LoginPage() {
             </button>
           </form>
 
+          <p className="mt-5 text-center text-[14px] text-muted">
+            New to Meridian?{' '}
+            <Link href="/register" className="font-semibold text-blue transition-colors hover:underline">
+              Create account
+            </Link>
+          </p>
+
           <div className="mt-7 border-t border-line pt-6 text-center">
             <p className="text-[13px] font-semibold text-muted">Demo credentials</p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
@@ -272,7 +286,7 @@ export default function LoginPage() {
 
         <Link
           href="/"
-          className="fixed right-5 z-10 text-[15px] font-semibold text-white transition-colors hover:text-muted-d min-[860px]:hidden"
+          className="fixed right-5 z-10 text-[15px] font-semibold text-white transition-colors hover:text-white min-[860px]:hidden"
           style={{ top: 'calc(env(safe-area-inset-top, 0px) + 20px)' }}
         >
           Back to homepage

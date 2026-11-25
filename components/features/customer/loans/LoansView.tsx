@@ -1,10 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { formatDate } from '@/src/lib/dates';
 import { formatAccountNumber, formatMoney, parseMoneyToCents } from '@/src/lib/money';
-import type { LoanDTO } from '@/src/lib/types';
 import { useAppDispatch } from '@/src/app/hooks';
 import { showToast } from '@/src/features/ui/uiSlice';
 import {
@@ -19,30 +18,49 @@ import {
 import {
   CUSTOMER_LINKS,
   EMPLOYMENT_OPTIONS,
-  LOAN_TYPE_OPTIONS,
   accountDisplay,
   employmentLabel,
-  findAccount,
-  loanTypeLabel
+  findAccount
 } from '@/components/features/customer/shared/data';
 import {
   Card,
   CustomerDropdown,
   CustomerShell,
-  StatCard,
   Drawer,
-  EmptyMessage,
   ErrorMessage,
   FormError,
   InfoLine,
   Modal,
-  PageSection,
   ProgressMeter,
   SkeletonLine,
   SkeletonPanel,
+  StatCard,
   StatGrid,
-  StatusBadge
+  StatusBadge,
+  TogglePair
 } from '@/components/features/customer/shared/ui';
+import {
+  APPLICATION_DATE_OPTIONS,
+  LOAN_DURATION_OPTIONS,
+  LOAN_TABS,
+  LOAN_TYPE_FILTER_OPTIONS,
+  LOAN_TYPE_OPTIONS,
+  type LoanTab,
+  type LoanWithExtras,
+  amortizedPaymentCents,
+  filterLoans,
+  isActiveLoan,
+  isPendingLoan,
+  loanInterestBps,
+  loanMonthlyPaymentCents,
+  loanRateBps,
+  loanRemainingCents,
+  loanStatusLabel,
+  loanStatusTone,
+  loanTitle,
+  loanTypeLabel,
+  rateLabel
+} from './loanData';
 
 type ApplyForm = {
   type: string;
@@ -74,83 +92,91 @@ function LoadingStat() {
   );
 }
 
-function TimelineRow({
-  title,
-  date,
-  note,
-  last
-}: {
-  title: string;
-  date: string;
-  note?: string;
-  last?: boolean;
-}) {
-  return (
-    <div className="flex gap-4">
-      <div className="flex flex-col items-center">
-        <span className="mt-1 h-3 w-3 rounded-full bg-blue" />
-        {!last ? <span className="my-1 w-px flex-1 bg-line" /> : null}
-      </div>
-      <div className={last ? 'pb-0' : 'pb-5'}>
-        <p className="font-semibold text-ink">{title}</p>
-        <p className="mt-0.5 text-[13px] text-ink-muted">{date}</p>
-        {note ? <p className="mt-1 text-[13px] text-ink-muted">{note}</p> : null}
-      </div>
-    </div>
-  );
+function LoanStatus({ status }: { status: string }) {
+  return <StatusBadge status={status} label={loanStatusLabel(status)} tone={loanStatusTone(status)} />;
 }
 
 export default function LoansView() {
-  const router = useRouter();
   const dispatch = useAppDispatch();
-  const [showAllSchedule, setShowAllSchedule] = useState(false);
-  const [selectedApplicationId, setSelectedApplicationId] = useState('');
+  const [tab, setTab] = useState<LoanTab>('all');
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [applicationDate, setApplicationDate] = useState('all');
+  const [applyOpen, setApplyOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [selectedLoanId, setSelectedLoanId] = useState('');
+  const [showAllSchedule, setShowAllSchedule] = useState(false);
   const [form, setForm] = useState<ApplyForm>(EMPTY_FORM);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [extraLoans, setExtraLoans] = useState<LoanDTO[]>([]);
+  const [extraLoans, setExtraLoans] = useState<LoanWithExtras[]>([]);
 
   const accountsResult = useCustomerAccounts();
   const loansResult = useCustomerLoans({ pageSize: 100 });
   const accounts = accountsResult.accounts;
-  const loans = [...extraLoans, ...loansResult.loans];
-  const activeLoanItem = loans.find((loan) => loan.status === 'ACTIVE') ?? null;
-  const activeDetailResult = useCustomerLoanDetail(activeLoanItem?.id);
-  const activeLoan = activeDetailResult.loan ?? activeLoanItem;
-  const applicationDetailResult = useCustomerLoanDetail(selectedApplicationId);
-  const selectedApplication = applicationDetailResult.loan ?? loans.find((loan) => loan.id === selectedApplicationId) ?? null;
+  const detailResult = useCustomerLoanDetail(selectedLoanId);
   const loanMutation = useCustomerLoanMutation();
 
-  const loading = accountsResult.isLoading || loansResult.isLoading || Boolean(activeLoanItem && activeDetailResult.isLoading);
-  const failed = accountsResult.isError || loansResult.isError || activeDetailResult.isError;
+  const loans = useMemo(() => {
+    const byId = new Map<string, LoanWithExtras>();
+    [...extraLoans, ...(loansResult.loans as LoanWithExtras[])].forEach((loan) => byId.set(loan.id, loan));
+    return Array.from(byId.values());
+  }, [extraLoans, loansResult.loans]);
 
-  const estimate = useMemo(() => {
-    const amountCents = parseMoneyToCents(form.amount);
-    const months = Number(form.months);
-    if (amountCents <= 0 || !months) return null;
-    const interest = Math.round(amountCents * 0.067 * months / 12);
-    const total = amountCents + interest;
-    return { interest, total, monthly: Math.round(total / months) };
-  }, [form.amount, form.months]);
+  const detail = detailResult.loan?.id === selectedLoanId ? (detailResult.loan as LoanWithExtras) : null;
+  const selectedLoan = loans.find((loan) => loan.id === selectedLoanId) ?? null;
+  const loan = detail ?? selectedLoan;
+  const loading = accountsResult.isLoading || loansResult.isLoading;
+  const failed = accountsResult.isError || loansResult.isError;
 
+  const visibleLoans = useMemo(
+    () => filterLoans(loans, { tab, search, type: typeFilter, applicationDate }),
+    [loans, tab, search, typeFilter, applicationDate]
+  );
+
+  const activeLoans = useMemo(() => loans.filter(isActiveLoan), [loans]);
+  const remainingBalanceCents = activeLoans.reduce((sum, item) => sum + (loanRemainingCents(item) ?? 0), 0);
+  const nextPayment = activeLoans
+    .flatMap((item) => {
+      const next = item.schedule.find((scheduleItem) => scheduleItem.status !== 'PAID');
+      return next ? [{ date: next.dueDate, amountCents: Number(next.amountCents) }] : [];
+    })
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())[0] ?? null;
+  const totalRepaidCents = loans.reduce((sum, item) => sum + Number(item.totalPaidCents), 0);
+
+  const amountCents = parseMoneyToCents(form.amount);
   const incomeCents = parseMoneyToCents(form.income);
-  const highPayment = Boolean(estimate && incomeCents > 0 && estimate.monthly > incomeCents * 0.4);
+  const months = Number(form.months);
+  const estimate = useMemo(() => {
+    if (amountCents <= 0 || !months || !form.type) return null;
+    const rateBps = loanRateBps(form.type);
+    const monthly = amortizedPaymentCents(amountCents, rateBps, months);
+    const total = monthly * months;
+    return { monthly, total, interest: total - amountCents, rate: rateLabel(rateBps) };
+  }, [amountCents, months, form.type]);
+  const highPayment = Boolean(estimate && incomeCents > 0 && estimate.monthly > incomeCents * 0.5);
 
-  const schedule = activeLoan?.schedule ?? [];
-  const nextIndex = schedule.findIndex((item) => item.status !== 'PAID');
+  const schedule = loan?.schedule ?? [];
+  const nextScheduleItem = schedule.find((item) => item.status !== 'PAID') ?? null;
+  const nextIndex = schedule.findIndex((item) => item.id === nextScheduleItem?.id);
   const defaultStart = nextIndex > 3 ? nextIndex - 3 : 0;
   const visibleSchedule = showAllSchedule ? schedule : schedule.slice(defaultStart, defaultStart + 8);
   const paidCount = schedule.filter((item) => item.status === 'PAID').length;
-  const remainingPayments = schedule.filter((item) => item.status !== 'PAID').length;
-  const loanBase = activeLoan ? activeLoan.approvedAmountCents ?? activeLoan.requestedAmountCents : 0;
-  const loanPaid = activeLoan ? Math.max(0, loanBase - activeLoan.remainingCents) : 0;
-  const loanProgress = loanBase > 0 ? Math.min(100, (loanPaid / loanBase) * 100) : 0;
-  const pendingApplications = loans.filter((loan) => loan.status === 'PENDING' || loan.status === 'UNDER_REVIEW').length;
-  const repayments = [...(activeLoan?.repayments ?? [])].sort(
-    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  const hasSchedule = Boolean(loan && (schedule.length > 0 || isActiveLoan(loan) || loan.status === 'COMPLETED'));
+  const progress = loan?.status === 'COMPLETED'
+    ? 100
+    : hasSchedule && loan
+      ? Math.min(100, (paidCount / Math.max(1, loan.months)) * 100)
+      : 0;
+  const repayments = useMemo(
+    () => [...(loan?.repayments ?? [])].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [loan]
   );
-  const loanInterest = loanBase > 0 && activeLoan ? Math.round(loanBase * 0.067 * activeLoan.months / 12) : 0;
-  const totalRepayable = loanBase + loanInterest;
+  const paidOutAccount = loan
+    ? accountDisplay(findAccount(accounts, loan.accountId)) || (loan.accountNumber ? formatAccountNumber(loan.accountNumber) : '')
+    : '';
+  const paidOutDate = loan ? loan.disbursementAt ?? loan.decidedAt ?? loan.createdAt : null;
+  const disbursementTarget = loan?.disbursementTransactionId ?? loan?.disbursementReference ?? null;
+  const payIntoAccount = findAccount(accounts, form.payInto);
 
   useEffect(() => {
     if (form.payInto || !accounts.length) return;
@@ -158,31 +184,34 @@ export default function LoansView() {
     setForm((current) => ({ ...current, payInto: first.id }));
   }, [accounts, form.payInto]);
 
-  const skipTo = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
-  const pageLinks = [
-    { label: 'My loan', href: '#my-loan', onClick: () => skipTo('my-loan') },
-    { label: 'Repayments', href: '#repayments', onClick: () => skipTo('repayments') },
-    { label: 'Applications', href: '#applications', onClick: () => skipTo('applications') },
-    { label: 'Apply', href: '#apply', onClick: () => skipTo('apply') }
-  ];
+  useEffect(() => {
+    setShowAllSchedule(false);
+  }, [selectedLoanId]);
 
   const retry = () => {
     accountsResult.refetch?.();
     loansResult.refetch?.();
-    activeDetailResult.refetch?.();
+    detailResult.refetch?.();
+  };
+
+  const openApply = () => {
+    setErrors({});
+    setApplyOpen(true);
+  };
+
+  const closeApply = () => {
+    setApplyOpen(false);
+    setConfirmOpen(false);
   };
 
   const validateForm = () => {
     const next: Record<string, string> = {};
-    const amountCents = parseMoneyToCents(form.amount);
-    if (amountCents < 50_000 || amountCents > 5_000_000)
-      next.amount = 'Enter an amount between $500 and $50,000.';
+    if (amountCents < 50_000 || amountCents > 10_000_000) next.amount = 'Enter an amount between $500 and $100,000.';
     if (!form.type) next.type = 'Choose a loan type.';
-    if (!form.months) next.months = 'Choose a loan duration.';
+    if (![12, 24, 36, 48, 60].includes(months)) next.months = 'Choose a loan duration.';
     if (incomeCents <= 0) next.income = 'Enter your monthly income.';
+    else if (estimate && estimate.monthly > incomeCents * 0.5)
+      next.income = 'The monthly payment is over half your income. Lower the amount or extend the term.';
     if (!form.employment) next.employment = 'Choose your employment status.';
     if (!form.payInto) next.payInto = 'Choose an account to pay into.';
     const description = form.description.trim();
@@ -193,8 +222,6 @@ export default function LoansView() {
   };
 
   const submitApplication = async () => {
-    const amountCents = parseMoneyToCents(form.amount);
-    const months = Number(form.months);
     try {
       const created = unwrapLoan(
         await loanMutation.trigger({
@@ -206,8 +233,8 @@ export default function LoansView() {
           description: form.description,
           payIntoAccountId: form.payInto
         }).unwrap()
-      );
-      const fallback: LoanDTO = {
+      ) as LoanWithExtras | null;
+      const fallback: LoanWithExtras = {
         id: `loan_${Date.now()}`,
         customerId: '',
         customerName: '',
@@ -218,6 +245,10 @@ export default function LoansView() {
         requestedAmountCents: amountCents,
         approvedAmountCents: null,
         months,
+        interestRateBps: loanRateBps(form.type),
+        disbursementTransactionId: null,
+        disbursementReference: null,
+        disbursementAt: null,
         monthlyIncomeCents: incomeCents,
         employmentStatus: form.employment,
         description: form.description,
@@ -233,10 +264,16 @@ export default function LoansView() {
         notes: [],
         repayments: []
       };
-      setExtraLoans((current) => [created ?? fallback, ...current]);
+      const nextLoan = created ?? fallback;
+      setExtraLoans((current) => [nextLoan, ...current.filter((item) => item.id !== nextLoan.id)]);
       setForm(EMPTY_FORM);
       setErrors({});
       setConfirmOpen(false);
+      setApplyOpen(false);
+      setTab('all');
+      setSearch('');
+      setTypeFilter('all');
+      setApplicationDate('all');
       dispatch(showToast('Application submitted. We’ll let you know when it’s reviewed.'));
       loansResult.refetch?.();
     } catch (error) {
@@ -247,28 +284,30 @@ export default function LoansView() {
     }
   };
 
-  const decisionLabel = selectedApplication
-    ? selectedApplication.status === 'REJECTED'
-      ? 'Rejected'
-      : selectedApplication.status === 'APPROVED' || selectedApplication.status === 'ACTIVE'
-        ? 'Approved'
-        : selectedApplication.status
-    : '';
-
   return (
     <CustomerShell
       links={CUSTOMER_LINKS}
       current="/customer/loans"
-      pageLinks={pageLinks}
       action={
-        <button type="button" className="btn btn-primary" onClick={() => skipTo('apply')}>
+        <button type="button" className="btn btn-primary" onClick={openApply}>
           Apply for a loan
         </button>
       }
     >
-      <div className="mb-8">
-        <h1 className="text-[32px] font-bold leading-tight tracking-tight">Loans</h1>
-        <p className="mt-1 text-[17px] text-ink-muted">Track what you owe and apply for something new.</p>
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <TogglePair value={tab} options={LOAN_TABS} onChange={setTab} />
+      </div>
+
+      <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-[32px] font-bold leading-tight tracking-tight">Loans</h1>
+          <p className="mt-1 text-[17px] text-ink-muted">
+            Track your applications, repayments and remaining balance.
+          </p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={openApply}>
+          New application
+        </button>
       </div>
 
       {failed ? (
@@ -284,368 +323,399 @@ export default function LoansView() {
           </>
         ) : (
           <>
+            <StatCard label="Remaining balance" value={formatMoney(remainingBalanceCents)} caption={`${activeLoans.length} active loans`} />
             <StatCard
-              label="Remaining balance"
-              value={formatMoney(activeLoan?.remainingCents ?? 0)}
-              caption={activeLoan ? `${remainingPayments} payments left` : 'No active loan'}
+              label={nextPayment ? `Next payment · ${formatDate(nextPayment.date)}` : 'Next payment'}
+              value={nextPayment ? formatMoney(nextPayment.amountCents) : '—'}
+              caption={nextPayment ? 'Scheduled repayment' : 'No payment due'}
             />
-            <StatCard
-              label="Next payment"
-              value={formatMoney(activeLoan?.monthlyPaymentCents ?? 0)}
-              caption={activeLoan?.nextPaymentDate ? `Due ${formatDate(activeLoan.nextPaymentDate)}` : 'No payment due'}
-            />
-            <StatCard
-              label="Total paid"
-              value={formatMoney(activeLoan?.totalPaidCents ?? 0)}
-              caption={activeLoan ? `${paidCount} of ${activeLoan.months} payments` : 'No payments'}
-            />
-            <StatCard
-              label="Applications"
-              value={String(loans.length)}
-              caption={pendingApplications ? `${pendingApplications} under review` : 'No pending applications'}
-            />
+            <StatCard label="Total repaid" value={formatMoney(totalRepaidCents)} caption="Across all loans" />
+            <StatCard label="Applications" value={String(loans.length)} caption={`${loans.filter(isPendingLoan).length} under review`} />
           </>
         )}
       </StatGrid>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-[1fr_1.6fr]">
-        <PageSection
-          id="my-loan"
-          className="scroll-mt-28"
-          title="Active loan"
-          caption={activeLoan ? `${loanTypeLabel(activeLoan.type)} · ${activeLoan.months} months` : undefined}
-        >
-          {loading ? (
-            <SkeletonPanel lines={6} />
-          ) : activeLoan ? (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h3 className="text-[20px] font-bold">{loanTypeLabel(activeLoan.type)}</h3>
-                <StatusBadge status={activeLoan.status} />
-              </div>
-              <p className="mt-1 text-[13px] text-ink-muted">
-                {loanTypeLabel(activeLoan.type)} loan · approved {activeLoan.decidedAt ? formatDate(activeLoan.decidedAt) : '—'}
-              </p>
-              <div className="mt-4">
-                <ProgressMeter value={loanProgress} />
-              </div>
-              <p className="mt-2 text-[13px] text-ink-muted">{loanProgress.toFixed(0)}% repaid</p>
-              <div className="mt-3">
-                <InfoLine label="Amount borrowed" value={formatMoney(loanBase)} />
-                <InfoLine label="Interest" value={formatMoney(loanInterest)} />
-                <InfoLine label="Total repayable" value={formatMoney(totalRepayable)} />
-                <InfoLine label="Remaining balance" value={formatMoney(activeLoan.remainingCents)} />
-                <InfoLine label="Monthly payment" value={formatMoney(activeLoan.monthlyPaymentCents)} />
-                <InfoLine label="Term" value={`${activeLoan.months} months`} />
-                <InfoLine label="Next payment" value={activeLoan.nextPaymentDate ? formatDate(activeLoan.nextPaymentDate) : '—'} />
-                <InfoLine
-                  label="Paid out to"
-                  value={
-                    accountDisplay(findAccount(accounts, activeLoan.accountId)) ||
-                    (activeLoan.accountNumber ? formatAccountNumber(activeLoan.accountNumber) : '—')
-                  }
-                />
-              </div>
-            </>
-          ) : (
-            <div className="py-5 text-center">
-              <p className="text-ink-muted">You have no active loan.</p>
-              <button type="button" className="btn btn-primary mt-4" onClick={() => skipTo('apply')}>
-                Apply for a loan
-              </button>
-            </div>
-          )}
-        </PageSection>
+      <Card className="mt-4 p-0">
+        <div className="grid gap-3 p-5 sm:grid-cols-[minmax(0,1fr)_210px_210px]">
+          <input
+            className="input"
+            type="search"
+            value={search}
+            placeholder="Search by loan ID or type"
+            aria-label="Search by loan ID or type"
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <CustomerDropdown
+            value={typeFilter}
+            onChange={setTypeFilter}
+            options={LOAN_TYPE_FILTER_OPTIONS}
+            placeholder="All loan types"
+            ariaLabel="Loan type filter"
+            className="w-full"
+          />
+          <CustomerDropdown
+            value={applicationDate}
+            onChange={setApplicationDate}
+            options={APPLICATION_DATE_OPTIONS}
+            placeholder="Any application date"
+            ariaLabel="Application date filter"
+            className="w-full"
+          />
+        </div>
 
-        <PageSection
-          id="repayments"
-          className="scroll-mt-28"
-          title="Repayment schedule"
-          caption="Every payment is taken from your account on the due date."
-        >
-          {loading ? (
+        {loading ? (
+          <div className="px-5 pb-5">
             <SkeletonPanel lines={5} />
-          ) : !activeLoan ? (
-            <EmptyMessage message="No repayment schedule yet." />
-          ) : schedule.length ? (
-            <>
-              <div className={`table-wrap ${showAllSchedule ? 'max-h-[320px] overflow-y-auto' : ''}`}>
-                <table className="table min-w-[560px]">
-                  <thead>
-                    <tr>
-                      <th>No.</th><th>Due date</th><th>Amount</th><th>Balance after</th><th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleSchedule.map((item) => (
-                      <tr key={item.id}>
-                        <td className="tabular">{item.sequence}</td>
-                        <td>{formatDate(item.dueDate)}</td>
-                        <td className="tabular">{formatMoney(item.amountCents)}</td>
-                        <td className="tabular">{formatMoney(item.balanceAfterCents)}</td>
-                        <td><StatusBadge status={item.status} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <button type="button" className="btn btn-ghost btn-sm mt-3" onClick={() => setShowAllSchedule((current) => !current)}>
-                {showAllSchedule ? 'Show fewer' : `Show all ${schedule.length} payments`}
-              </button>
-            </>
-          ) : (
-            <EmptyMessage message="No repayment schedule yet." />
-          )}
-        </PageSection>
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <PageSection title="Repayment history">
-          {loading ? (
-            <SkeletonPanel lines={4} />
-          ) : !activeLoan || !repayments.length ? (
-            <EmptyMessage message="No repayments yet." />
-          ) : (
-            <>
-              {repayments.map((repayment, index) => {
-                const scheduleItem = schedule.find((item) => item.transactionId === repayment.id);
-                return (
-                  <button
-                    key={repayment.id}
-                    type="button"
-                    className="info-row w-full text-left hover:bg-blue-tint/50"
-                    onClick={() => router.push(`/customer/transactions?txn=${encodeURIComponent(repayment.id)}`)}
-                  >
-                    <span>
-                      <span className="font-semibold text-ink">
-                        Payment {scheduleItem?.sequence ?? index + 1} · {formatMoney(repayment.amountCents)}
-                      </span>
-                      <span className="mt-0.5 block text-[13px] text-ink-muted">
-                        {formatDate(repayment.createdAt)} · {repayment.id}
-                      </span>
-                    </span>
-                    <StatusBadge status={repayment.status} />
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm mt-4"
-                onClick={() => router.push('/customer/transactions?type=LOAN_REPAYMENT')}
-              >
-                View all in Transactions
-              </button>
-            </>
-          )}
-        </PageSection>
-
-        <PageSection id="applications" className="scroll-mt-28" title="Applications">
-          {loading ? (
-            <SkeletonPanel lines={4} />
-          ) : loans.length ? (
-            <>
-              {loans.map((loan) => (
-                <button
-                  key={loan.id}
-                  type="button"
-                  className="info-row w-full text-left hover:bg-blue-tint/50"
-                  onClick={() => setSelectedApplicationId(loan.id)}
-                >
-                  <span>
-                    <span className="font-semibold text-ink">
-                      {loanTypeLabel(loan.type)} · {formatMoney(loan.requestedAmountCents)} · {loan.months} months
-                    </span>
-                    <span className="mt-0.5 block text-[13px] text-ink-muted">
-                      {loan.status === 'PENDING' || loan.status === 'UNDER_REVIEW' ? 'Applied' : 'Decided'} {formatDate(loan.createdAt)}
-                    </span>
-                  </span>
-                  <StatusBadge status={loan.status} />
-                </button>
-              ))}
-            </>
-          ) : (
-            <EmptyMessage message="No applications yet." />
-          )}
-        </PageSection>
-      </div>
-
-      <Card id="apply" className="mt-4 scroll-mt-28 p-6">
-        <h2 className="text-[22px] font-bold">Apply for a loan</h2>
-        <p className="mt-1.5 text-[15px] text-ink-muted">Tell us what you need. The bank reviews every application.</p>
-        <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[1.6fr_1fr]">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Loan type</label>
-              <CustomerDropdown
-                value={form.type}
-                onChange={(value) => setForm((current) => ({ ...current, type: value }))}
-                options={[{ value: '', label: 'Choose a type' }, ...LOAN_TYPE_OPTIONS]}
-                className="w-full"
-              />
-              <FormError message={errors.type} />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Requested amount</label>
-              <input
-                className={`input tabular ${errors.amount ? 'input-error' : ''}`}
-                type="number"
-                min="500"
-                max="50000"
-                step="0.01"
-                placeholder="0.00"
-                value={form.amount}
-                onChange={(event) => setForm((current) => ({ ...current, amount: event.target.value }))}
-              />
-              <FormError message={errors.amount} />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Loan duration</label>
-              <CustomerDropdown
-                value={form.months}
-                onChange={(value) => setForm((current) => ({ ...current, months: value }))}
-                options={[
-                  { value: '', label: 'Choose a duration' },
-                  { value: '12', label: '12 months' },
-                  { value: '24', label: '24 months' },
-                  { value: '36', label: '36 months' },
-                  { value: '48', label: '48 months' }
-                ]}
-                className="w-full"
-              />
-              <FormError message={errors.months} />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Monthly income</label>
-              <input
-                className={`input tabular ${errors.income ? 'input-error' : ''}`}
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0.00"
-                value={form.income}
-                onChange={(event) => setForm((current) => ({ ...current, income: event.target.value }))}
-              />
-              <FormError message={errors.income} />
-              {highPayment ? (
-                <p className="mt-1.5 rounded-option bg-[#fdf2dc] px-3 py-2 text-[13px] text-[#8a5a00]">
-                  This payment is more than 40% of your monthly income. The bank may decline it.
-                </p>
-              ) : null}
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Employment status</label>
-              <CustomerDropdown
-                value={form.employment}
-                onChange={(value) => setForm((current) => ({ ...current, employment: value }))}
-                options={[{ value: '', label: 'Choose a status' }, ...EMPLOYMENT_OPTIONS]}
-                className="w-full"
-              />
-              <FormError message={errors.employment} />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Pay into account</label>
-              <CustomerDropdown
-                value={form.payInto}
-                onChange={(value) => setForm((current) => ({ ...current, payInto: value }))}
-                options={accounts.map((account) => ({ value: account.id, label: accountOptionLabel(account) }))}
-                className="w-full"
-              />
-              <FormError message={errors.payInto} />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Why do you need this loan?</label>
-              <textarea
-                className={`input min-h-[120px] rounded-[20px] ${errors.description ? 'input-error' : ''}`}
-                maxLength={300}
-                value={form.description}
-                onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
-              />
-              <div className="flex justify-between gap-3">
-                <FormError message={errors.description} />
-                <span className="ml-auto mt-1.5 text-[13px] text-ink-muted">{form.description.length}/300</span>
-              </div>
-            </div>
           </div>
-
-          <div className="h-fit rounded-option bg-blue-tint/70 p-5">
-            <h3 className="text-[18px] font-bold">Estimate</h3>
-            <div className="mt-4">
-              <InfoLine label="Monthly payment" value={estimate ? formatMoney(estimate.monthly) : '—'} />
-              <InfoLine label="Total repayable" value={estimate ? formatMoney(estimate.total) : '—'} />
-              <InfoLine label="Interest" value={estimate ? formatMoney(estimate.interest) : '—'} />
+        ) : (
+          <>
+            <div className="table-wrap">
+              <table className="table min-w-[640px]">
+                <thead>
+                  <tr>
+                    <th>Loan</th>
+                    <th>Amount</th>
+                    <th>Term</th>
+                    <th>Status</th>
+                    <th className="text-right">Remaining</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleLoans.map((item) => {
+                    const remaining = loanRemainingCents(item);
+                    return (
+                      <tr
+                        key={item.id}
+                        tabIndex={0}
+                        className="cursor-pointer"
+                        onClick={() => setSelectedLoanId(item.id)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setSelectedLoanId(item.id);
+                          }
+                        }}
+                      >
+                        <td>
+                          <div className="flex items-center gap-3">
+                            <span className="avatar">{loanTitle(item).charAt(0).toUpperCase()}</span>
+                            <div className="min-w-0">
+                              <span className="block font-semibold text-ink">{loanTitle(item)}</span>
+                              <span className="block truncate text-[13px] text-ink-muted">
+                                {loanTypeLabel(item.type)} · {item.id}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="tabular font-semibold text-ink">{formatMoney(item.requestedAmountCents)}</td>
+                        <td>{item.months} months</td>
+                        <td><LoanStatus status={item.status} /></td>
+                        <td className="tabular text-right font-semibold text-ink">
+                          {remaining === null ? '—' : formatMoney(remaining)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-            <p className="mt-4 text-[13px] text-ink-muted">
-              Estimate only, based on 6.7% a year (flat). The bank decides after review.
+
+            {!visibleLoans.length ? (
+              <div className="px-5 py-12 text-center text-ink-muted">
+                <b className="mb-1.5 block text-[17px] text-ink">No loans found</b>
+                Try a different ID, loan type, status or date range.
+              </div>
+            ) : null}
+
+            <p className="border-t border-line px-5 py-3 text-[13px] text-ink-muted">
+              {visibleLoans.length} {visibleLoans.length === 1 ? 'loan' : 'loans'}
+              {visibleLoans.length < loans.length ? ` of ${loans.length}` : ''}
             </p>
+          </>
+        )}
+      </Card>
+
+      <Drawer
+        open={Boolean(loan)}
+        onClose={() => setSelectedLoanId('')}
+        title={loan ? loanTitle(loan) : 'Loan detail'}
+        className="w-[min(480px,calc(100vw-24px))]"
+        footer={
+          <Link href="/customer/transactions?type=LOAN_REPAYMENT" className="btn btn-ghost">
+            View all in Transactions
+          </Link>
+        }
+      >
+        {loan ? (
+          <div className="animate-[fadeIn_.6s_var(--ease)_both]">
+            <div className="dark-card">
+              <p className="text-[13px] text-muted-d">
+                {hasSchedule ? 'Remaining balance' : 'Requested amount'}
+              </p>
+              <p className="tabular mt-2 text-[34px] font-bold leading-none text-white">
+                {formatMoney(
+                  hasSchedule
+                    ? loanRemainingCents(loan) ?? loan.approvedAmountCents ?? loan.requestedAmountCents
+                    : loan.requestedAmountCents
+                )}
+              </p>
+              {hasSchedule ? (
+                <>
+                  <div className="mt-4">
+                    <ProgressMeter value={progress} />
+                  </div>
+                  <p className="mt-2 text-[13px] text-muted-d">
+                    {loan.status === 'COMPLETED' ? 'Fully repaid' : `${paidCount} of ${loan.months} payments made`}
+                  </p>
+                </>
+              ) : (
+                <div className="mt-4">
+                  <LoanStatus status={loan.status} />
+                </div>
+              )}
+            </div>
+
+            <div className="mt-3">
+              <InfoLine label="Loan ID" value={loan.id} />
+              <InfoLine label="Status" value={<LoanStatus status={loan.status} />} />
+              <InfoLine label="Loan type" value={loanTypeLabel(loan.type)} />
+              <InfoLine label="Amount" value={formatMoney(loan.approvedAmountCents ?? loan.requestedAmountCents)} />
+              <InfoLine label="Interest rate" value={rateLabel(loanInterestBps(loan))} />
+              <InfoLine label="Term" value={`${loan.months} months`} />
+              <InfoLine label="Monthly payment" value={formatMoney(loanMonthlyPaymentCents(loan))} />
+              <InfoLine label="Applied" value={formatDate(loan.createdAt)} />
+              {loan.decidedAt && paidOutDate ? (
+                <>
+                  <InfoLine
+                    label="Paid out"
+                    value={paidOutAccount ? `${paidOutAccount} · ${formatDate(paidOutDate)}` : formatDate(paidOutDate)}
+                  />
+                  <InfoLine
+                    label="Disbursement"
+                    value={
+                      disbursementTarget ? (
+                        <Link
+                          href={`/customer/transactions?txn=${encodeURIComponent(disbursementTarget)}`}
+                          className="font-semibold text-blue-d underline"
+                        >
+                          {loan.disbursementReference ?? disbursementTarget}
+                        </Link>
+                      ) : (
+                        '—'
+                      )
+                    }
+                  />
+                </>
+              ) : null}
+              {loan.rejectionReason ? <InfoLine label="Review note" value={loan.rejectionReason} /> : null}
+              {isPendingLoan(loan) ? <InfoLine label="Review note" value="Waiting for staff review" /> : null}
+            </div>
+
+            <h3 className="mt-7 text-[16px] font-bold text-ink">Amortization schedule</h3>
+            {hasSchedule && schedule.length ? (
+              <>
+                <div className="mt-2 max-h-[280px] overflow-auto rounded-[20px] border border-line">
+                  <table className="table min-w-0">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Due</th>
+                        <th className="text-right">Payment</th>
+                        <th className="text-right">Balance</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleSchedule.map((item) => {
+                        const next = item.id === nextScheduleItem?.id;
+                        return (
+                          <tr key={item.id} className={next ? 'bg-blue-t' : undefined}>
+                            <td className="tabular">{item.sequence}</td>
+                            <td>{formatDate(item.dueDate)}</td>
+                            <td className="tabular text-right">{formatMoney(item.amountCents)}</td>
+                            <td className="tabular text-right">{formatMoney(item.balanceAfterCents)}</td>
+                            <td>
+                              <StatusBadge
+                                status={item.status}
+                                label={item.status === 'PAID' ? 'Paid' : next ? 'Next' : 'Upcoming'}
+                                tone={item.status === 'PAID' ? 'success' : next ? 'info' : 'neutral'}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {schedule.length > 8 ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm mt-3"
+                    onClick={() => setShowAllSchedule((current) => !current)}
+                  >
+                    {showAllSchedule ? 'Show fewer' : `Show all ${schedule.length} payments`}
+                  </button>
+                ) : null}
+              </>
+            ) : (
+              <p className="py-4 text-[14px] text-ink-muted">
+                {isPendingLoan(loan)
+                  ? 'Your schedule appears here once an admin approves this application.'
+                  : 'No schedule was created for this application.'}
+              </p>
+            )}
+
+            <h3 className="mt-7 text-[16px] font-bold text-ink">Repayment history</h3>
+            {repayments.length ? (
+              <>
+                {repayments.map((repayment) => {
+                  const item = schedule.find((scheduleItem) => scheduleItem.transactionId === repayment.id);
+                  return (
+                    <Link
+                      key={repayment.id}
+                      href={`/customer/transactions?txn=${encodeURIComponent(repayment.id)}`}
+                      className="info-row hover:bg-blue-tint/50"
+                    >
+                      <span>
+                        <span className="block font-semibold text-ink">
+                          {formatDate(repayment.createdAt)} · {repayment.reference}
+                        </span>
+                        <span className="mt-0.5 block text-[13px] text-ink-muted">
+                          Payment {item?.sequence ?? '—'}
+                        </span>
+                      </span>
+                      <span className="info-value">{formatMoney(repayment.amountCents)}</span>
+                    </Link>
+                  );
+                })}
+              </>
+            ) : (
+              <p className="py-4 text-[14px] text-ink-muted">No payments yet.</p>
+            )}
+            {detailResult.isLoading ? <SkeletonLine className="mt-4 h-20 w-full" /> : null}
+          </div>
+        ) : null}
+      </Drawer>
+
+      <Modal
+        open={applyOpen && !confirmOpen}
+        onClose={closeApply}
+        title="Apply for a loan"
+        width={720}
+        footer={
+          <div className="flex justify-end gap-3">
+            <button type="button" className="btn btn-ghost" onClick={closeApply}>
+              Cancel
+            </button>
             <button
               type="button"
-              className="btn btn-primary mt-5 w-full"
-              disabled={loanMutation.isLoading}
+              className="btn btn-primary"
               onClick={() => {
                 if (validateForm()) setConfirmOpen(true);
               }}
             >
-              Submit application
+              Review application
             </button>
           </div>
-        </div>
-      </Card>
-
-      <Drawer
-        open={Boolean(selectedApplication)}
-        onClose={() => setSelectedApplicationId('')}
-        title={selectedApplication ? loanTypeLabel(selectedApplication.type) : 'Application'}
-        footer={
-          <button type="button" className="btn btn-ghost" onClick={() => setSelectedApplicationId('')}>Close</button>
         }
       >
-        {selectedApplication ? (
-          <div className="animate-[fadeIn_.6s_var(--ease)_both]">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-[13px] text-ink-muted">{formatDate(selectedApplication.createdAt)}</p>
-              <StatusBadge status={selectedApplication.status} />
-            </div>
-            <div className="mt-6">
-              <TimelineRow title="Submitted" date={formatDate(selectedApplication.createdAt)} />
-              <TimelineRow
-                title="Under review"
-                date={selectedApplication.status === 'PENDING' ? 'Waiting' : formatDate(selectedApplication.decidedAt ?? selectedApplication.createdAt)}
-                note="The bank is checking your details."
-              />
-              <TimelineRow
-                title="Decision"
-                date={selectedApplication.decidedAt ? formatDate(selectedApplication.decidedAt) : 'Waiting'}
-                note={decisionLabel}
-                last
-              />
-            </div>
-            <div className="mt-6">
-              <InfoLine label="Loan type" value={loanTypeLabel(selectedApplication.type)} />
-              <InfoLine label="Requested amount" value={formatMoney(selectedApplication.requestedAmountCents)} />
-              <InfoLine label="Duration" value={`${selectedApplication.months} months`} />
-              <InfoLine label="Monthly income" value={formatMoney(selectedApplication.monthlyIncomeCents)} />
-              <InfoLine label="Employment status" value={employmentLabel(selectedApplication.employmentStatus)} />
-            </div>
-            <div className="mt-4 rounded-option bg-canvas p-4 text-[14px] text-ink-soft">{selectedApplication.description}</div>
-            {selectedApplication.rejectionReason ? (
-              <p className="mt-4 rounded-option bg-[#fbe6e6] px-4 py-3 text-[13px] text-[#a42a2a]">
-                {selectedApplication.rejectionReason}
-              </p>
-            ) : null}
-            {selectedApplication.status === 'APPROVED' || selectedApplication.status === 'ACTIVE' ? (
-              <p className="mt-4 text-[13px] text-ink-muted">
-                Paid into {accountDisplay(findAccount(accounts, selectedApplication.accountId)) || selectedApplication.accountNumber}
-              </p>
-            ) : null}
-            {selectedApplication.status === 'ACTIVE' ? (
-              <button type="button" className="btn btn-ghost btn-sm mt-4" onClick={() => { setSelectedApplicationId(''); skipTo('my-loan'); }}>
-                View loan
-              </button>
-            ) : null}
-            {applicationDetailResult.isLoading ? <SkeletonLine className="mt-4 h-20 w-full" /> : null}
+        <p className="mt-1.5 text-[15px] text-ink-muted">
+          Tell us what you need. A staff member reviews every application before it goes to an admin for approval.
+        </p>
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Loan type</label>
+            <CustomerDropdown
+              value={form.type}
+              onChange={(value) => setForm((current) => ({ ...current, type: value }))}
+              options={[{ value: '', label: 'Choose a loan type' }, ...LOAN_TYPE_OPTIONS]}
+              className="w-full"
+            />
+            <FormError message={errors.type} />
           </div>
+          <div>
+            <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Amount (USD)</label>
+            <input
+              className={`input tabular ${errors.amount ? 'input-error' : ''}`}
+              type="number"
+              min="500"
+              max="100000"
+              step="0.01"
+              placeholder="10,000"
+              value={form.amount}
+              onChange={(event) => setForm((current) => ({ ...current, amount: event.target.value }))}
+            />
+            <FormError message={errors.amount} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Duration</label>
+            <CustomerDropdown
+              value={form.months}
+              onChange={(value) => setForm((current) => ({ ...current, months: value }))}
+              options={[{ value: '', label: 'Choose a duration' }, ...LOAN_DURATION_OPTIONS]}
+              className="w-full"
+            />
+            <FormError message={errors.months} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Monthly income (USD)</label>
+            <input
+              className={`input tabular ${errors.income ? 'input-error' : ''}`}
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="3,500"
+              value={form.income}
+              onChange={(event) => setForm((current) => ({ ...current, income: event.target.value }))}
+            />
+            <FormError message={errors.income} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Employment</label>
+            <CustomerDropdown
+              value={form.employment}
+              onChange={(value) => setForm((current) => ({ ...current, employment: value }))}
+              options={[{ value: '', label: 'Choose one' }, ...EMPLOYMENT_OPTIONS]}
+              className="w-full"
+            />
+            <FormError message={errors.employment} />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">Pay into account</label>
+            <CustomerDropdown
+              value={form.payInto}
+              onChange={(value) => setForm((current) => ({ ...current, payInto: value }))}
+              options={accounts.map((account) => ({ value: account.id, label: accountOptionLabel(account) }))}
+              className="w-full"
+            />
+            <FormError message={errors.payInto} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-[13px] font-semibold text-ink-soft">What is the loan for?</label>
+            <textarea
+              className={`input min-h-[120px] rounded-[20px] ${errors.description ? 'input-error' : ''}`}
+              maxLength={300}
+              placeholder="Describe how you plan to use the money"
+              value={form.description}
+              onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
+            />
+            <div className="flex justify-between gap-3">
+              <FormError message={errors.description} />
+              <span className="ml-auto mt-1.5 text-[13px] text-ink-muted">{form.description.length}/300</span>
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 rounded-[20px] bg-blue-t px-4 py-3 text-[14px] font-semibold text-blue-d">
+          {estimate
+            ? `Estimated payment: ${formatMoney(estimate.monthly)} a month at ${estimate.rate}. Total repayable ${formatMoney(estimate.total)}.`
+            : 'Choose a loan type, amount and duration to see your estimated monthly payment.'}
+        </div>
+        {highPayment ? (
+          <p className="mt-3 text-[13px] text-[#8a5a00]">
+            The monthly payment is over half your income. Lower the amount or extend the term.
+          </p>
         ) : null}
-      </Drawer>
+      </Modal>
 
       <Modal
         open={confirmOpen}
@@ -653,9 +723,16 @@ export default function LoansView() {
         title="Submit application?"
         footer={
           <div className="flex justify-end gap-3">
-            <button type="button" className="btn btn-ghost" onClick={() => setConfirmOpen(false)}>Back</button>
-            <button type="button" className="btn btn-primary" disabled={loanMutation.isLoading} onClick={submitApplication}>
-              {loanMutation.isLoading ? 'Submitting…' : 'Submit'}
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirmOpen(false)}>
+              Back
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={loanMutation.isLoading}
+              onClick={submitApplication}
+            >
+              {loanMutation.isLoading ? 'Submitting…' : 'Submit application'}
             </button>
           </div>
         }
@@ -663,9 +740,10 @@ export default function LoansView() {
         <p className="text-ink-muted">You can’t edit it after sending.</p>
         <div className="mt-5">
           <InfoLine label="Type" value={loanTypeLabel(form.type)} />
-          <InfoLine label="Amount" value={formatMoney(parseMoneyToCents(form.amount))} />
-          <InfoLine label="Duration" value={form.months ? `${form.months} months` : '—'} />
+          <InfoLine label="Amount" value={formatMoney(amountCents)} />
+          <InfoLine label="Duration" value={months ? `${months} months` : '—'} />
           <InfoLine label="Estimated payment" value={estimate ? formatMoney(estimate.monthly) : '—'} />
+          <InfoLine label="Paid into" value={payIntoAccount ? accountOptionLabel(payIntoAccount) : '—'} />
         </div>
       </Modal>
     </CustomerShell>

@@ -6,10 +6,48 @@ import { nextTransactionReference } from '@/server/domain/ids';
 import { createNotification } from '@/server/domain/notifications';
 import type { LoanDTO, LoanNoteDTO, RepaymentScheduleItemDTO, TransactionDTO, UserDTO } from '@/src/lib/types';
 
+export type LoanWithDetailsDTO = LoanDTO & {
+  interestRateBps: number;
+  disbursementTransactionId: string | null;
+  disbursementReference: string | null;
+  disbursementAt: string | null;
+  schedule: RepaymentScheduleItemDTO[];
+};
+
+const LOAN_TYPES = [
+  { label: 'Personal loan', rateBps: 1100, aliases: ['personal', 'personal loan'] },
+  { label: 'Home loan', rateBps: 850, aliases: ['home', 'home loan', 'home improvement', 'home improvement loan'] },
+  { label: 'Auto loan', rateBps: 950, aliases: ['auto', 'auto loan', 'car', 'car loan'] },
+  { label: 'Education loan', rateBps: 700, aliases: ['education', 'education loan', 'student', 'student loan'] },
+  { label: 'Business loan', rateBps: 1200, aliases: ['business', 'business loan'] }
+];
+
+function typeKey(value: string) {
+  return value.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+}
+
+export function normalizeLoanType(value: string) {
+  const key = typeKey(value);
+  return LOAN_TYPES.find((item) => item.aliases.includes(key))?.label ?? value.trim();
+}
+
+export function loanRateBps(value: string) {
+  const key = typeKey(value);
+  return LOAN_TYPES.find((item) => item.aliases.includes(key))?.rateBps ?? 670;
+}
+
+function amortizedPaymentCents(principalCents: number, interestRateBps: number, months: number) {
+  if (months <= 0) return 0;
+  const monthlyRate = interestRateBps / 120000;
+  if (monthlyRate === 0) return Math.ceil(principalCents / months);
+  const payment = (principalCents * monthlyRate) / (1 - Math.pow(1 + monthlyRate, -months));
+  return Number.isFinite(payment) ? Math.ceil(payment) : Math.ceil(principalCents / months);
+}
+
 export const loanApplicationSchema = z.object({
   type: z.string().min(1),
   amountCents: z.number().int().min(50000).max(500000000),
-  months: z.number().int().refine((v) => [12, 24, 36, 48].includes(v), 'Months must be 12, 24, 36, or 48'),
+  months: z.number().int().refine((v) => [12, 24, 36, 48, 60].includes(v), 'Months must be 12, 24, 36, 48, or 60'),
   monthlyIncomeCents: z.number().int().positive(),
   employmentStatus: z.string().min(1),
   description: z.string().min(20).max(300),
@@ -94,14 +132,22 @@ export function mapScheduleItem(item: any): RepaymentScheduleItemDTO {
   };
 }
 
-export function mapLoan(loan: any, viewer: UserDTO): LoanDTO {
-  const schedule = (loan.schedule ?? loan.repaymentScheduleItems ?? []).map(mapScheduleItem).sort((a: RepaymentScheduleItemDTO, b: RepaymentScheduleItemDTO) => a.sequence - b.sequence);
+export function mapLoan(loan: any, viewer: UserDTO): LoanWithDetailsDTO {
+  const rawSchedule = [...(loan.schedule ?? loan.repaymentScheduleItems ?? [])].sort((a: any, b: any) => Number(a.sequence ?? 0) - Number(b.sequence ?? 0));
+  const schedule = rawSchedule.map(mapScheduleItem);
   const repayments = (loan.repayments ?? loan.transactions ?? []).filter((t: any) => t.type === 'LOAN_REPAYMENT').map((t: any) => mapTransaction(t, loan.accountId));
   const totalPaidCents = repayments.filter((t: TransactionDTO) => t.status === 'COMPLETED').reduce((sum: number, t: TransactionDTO) => sum + t.amountCents, 0);
   const approved = Number(loan.approvedAmountCents ?? loan.requestedAmountCents ?? 0);
-  const remainingCents = Math.max(0, Number(loan.remainingCents ?? (approved - totalPaidCents)));
+  const interestRateBps = Number(loan.interestRateBps ?? 0) || loanRateBps(String(loan.type ?? ''));
+  const unpaid = rawSchedule.filter((s: any) => s.status !== 'PAID');
+  const remainingCents = loan.status === 'COMPLETED'
+    ? 0
+    : unpaid.length
+      ? unpaid.reduce((sum: number, s: any) => sum + Number(s.principalCents ?? s.amountCents ?? 0), 0)
+      : Math.max(0, approved - totalPaidCents);
   const next = schedule.find((s: RepaymentScheduleItemDTO) => ['SCHEDULED', 'UPCOMING', 'OVERDUE'].includes(s.status));
-  const monthlyPaymentCents = Number(loan.monthlyPaymentCents ?? (schedule[0]?.amountCents ?? Math.ceil(approved / Math.max(1, Number(loan.months ?? 1)))));
+  const monthlyPaymentCents = Number(loan.monthlyPaymentCents ?? (schedule[0]?.amountCents ?? amortizedPaymentCents(approved, interestRateBps, Number(loan.months ?? 0))));
+  const disbursement = loan.disbursementTransaction ?? null;
   const notes = viewer.role === 'CUSTOMER' ? [] : (loan.notes ?? []).map(mapLoanNote);
   return {
     id: String(loan.id),
@@ -114,6 +160,10 @@ export function mapLoan(loan: any, viewer: UserDTO): LoanDTO {
     requestedAmountCents: Number(loan.requestedAmountCents ?? 0),
     approvedAmountCents: loan.approvedAmountCents == null ? null : Number(loan.approvedAmountCents),
     months: Number(loan.months ?? 0),
+    interestRateBps,
+    disbursementTransactionId: loan.disbursementTransactionId ?? disbursement?.id ?? null,
+    disbursementReference: disbursement?.reference ?? null,
+    disbursementAt: asIso(disbursement?.createdAt) ?? asIso(loan.decidedAt),
     monthlyIncomeCents: Number(loan.monthlyIncomeCents ?? 0),
     employmentStatus: String(loan.employmentStatus ?? ''),
     description: String(loan.description ?? ''),
@@ -135,15 +185,20 @@ const loanInclude = {
   customer: true,
   account: true,
   notes: { include: { author: true }, orderBy: { createdAt: 'asc' } },
+  disbursementTransaction: true,
   schedule: { orderBy: { sequence: 'asc' } },
   repayments: { include: { fromAccount: true, toAccount: true, initiatedBy: true }, orderBy: { createdAt: 'desc' } }
 } as const;
 
-export async function listLoans(viewer: UserDTO, query: { status?: string; type?: string; search?: string; page: number; pageSize: number }) {
+export async function listLoans(viewer: UserDTO, query: { status?: string; type?: string; search?: string; appliedFrom?: string; page: number; pageSize: number }) {
   const where: any = {};
   if (viewer.role === 'CUSTOMER') where.customerId = viewer.id;
-  if (query.status) where.status = query.status;
+  if (query.status) {
+    const statuses = query.status.split(',').map((item) => item.trim()).filter(Boolean);
+    where.status = statuses.length > 1 ? { in: statuses } : (statuses[0] ?? query.status);
+  }
   if (query.type) where.type = { contains: query.type, mode: 'insensitive' };
+  if (query.appliedFrom && !Number.isNaN(Date.parse(query.appliedFrom))) where.createdAt = { gte: new Date(query.appliedFrom) };
   if (query.search) {
     const s = query.search;
     where.OR = [
@@ -171,15 +226,17 @@ export async function createLoan(viewer: UserDTO, input: z.infer<typeof loanAppl
   const account = await prisma.bankAccount.findUnique({ where: { id: input.payIntoAccountId } });
   if (!account || account.customerId !== viewer.id) throw apiError(422, 'INVALID_ACCOUNT', 'Selected account was not found.');
   if (account.status !== 'ACTIVE') throw apiError(422, 'ACCOUNT_INACTIVE', 'Selected account is not active.');
+  const type = normalizeLoanType(input.type);
+  const interestRateBps = loanRateBps(type);
   const loan = await prisma.loan.create({
     data: {
       customerId: viewer.id,
       accountId: input.payIntoAccountId,
-      type: input.type,
+      type,
       status: 'PENDING',
       requestedAmountCents: input.amountCents,
       months: input.months,
-      interestRateBps: 670,
+      interestRateBps,
       monthlyIncomeCents: input.monthlyIncomeCents,
       employmentStatus: input.employmentStatus,
       description: input.description
@@ -213,21 +270,19 @@ export async function forwardLoan(id: string, viewer: UserDTO, input: z.infer<ty
   return getLoanById(id, viewer);
 }
 
-function buildSchedule(loanId: string, principalCents: number, months: number, start: Date) {
-  const totalInterest = Math.round(principalCents * 0.067 * (months / 12));
-  const total = principalCents + totalInterest;
-  const monthly = Math.ceil(total / months);
-  let remaining = total;
+function buildSchedule(loanId: string, principalCents: number, months: number, start: Date, interestRateBps: number) {
+  const monthlyRate = interestRateBps / 120000;
+  const payment = amortizedPaymentCents(principalCents, interestRateBps, months);
+  let remaining = principalCents;
   const items: any[] = [];
   for (let i = 1; i <= months; i += 1) {
     const dueDate = new Date(start);
     dueDate.setMonth(dueDate.getMonth() + i);
-    const amountCents = i === months ? remaining : Math.min(monthly, remaining);
-    remaining -= amountCents;
-    const balanceAfterCents = Math.max(0, remaining);
-    const interestCents = Math.round((amountCents * totalInterest) / total);
-    const principalPart = amountCents - interestCents;
-    items.push({ loanId, sequence: i, dueDate, amountCents, principalCents: principalPart, interestCents, balanceAfterCents, status: i === 1 ? 'UPCOMING' : 'SCHEDULED' });
+    const interestCents = Math.round(remaining * monthlyRate);
+    const principalPart = i === months ? remaining : Math.min(Math.max(0, payment - interestCents), remaining);
+    const amountCents = principalPart + interestCents;
+    remaining = Math.max(0, remaining - principalPart);
+    items.push({ loanId, sequence: i, dueDate, amountCents, principalCents: principalPart, interestCents, balanceAfterCents: remaining, status: i === 1 ? 'UPCOMING' : 'SCHEDULED' });
   }
   return items;
 }
@@ -275,7 +330,8 @@ export async function decideLoan(id: string, viewer: UserDTO, input: z.infer<typ
         { transactionId: disbursement.id, accountId: account.id, direction: 'CREDIT', amountCents, balanceAfterCents }
       ]
     });
-    const schedule = buildSchedule(id, amountCents, Number(loan.months), new Date());
+    const interestRateBps = Number(loan.interestRateBps) || loanRateBps(String(loan.type));
+    const schedule = buildSchedule(id, amountCents, Number(loan.months), new Date(), interestRateBps);
     await tx.repaymentScheduleItem.createMany({ data: schedule });
     await tx.loan.update({
       where: { id },
@@ -284,8 +340,7 @@ export async function decideLoan(id: string, viewer: UserDTO, input: z.infer<typ
         approvedAmountCents: amountCents,
         decidedByUserId: viewer.id,
         decidedAt: new Date(),
-        disbursementTransactionId: disbursement.id,
-        remainingCents: schedule.reduce((s: number, i: any) => s + i.amountCents, 0)
+        disbursementTransactionId: disbursement.id
       }
     });
     await createNotification(tx, loan.customerId, 'LOAN_APPROVED', 'Loan approved', `Your ${loan.type} loan was approved and disbursed.`, { loanId: id, transactionId: disbursement.id });
@@ -333,7 +388,7 @@ export async function createLoanRepayment(id: string, viewer: UserDTO, input: z.
     await tx.ledgerEntry.create({ data: { transactionId: repaymentTx.id, accountId: freshAccount.id, direction: 'DEBIT', amountCents, balanceAfterCents: fromBalance } });
     await tx.repaymentScheduleItem.update({ where: { id: due.id }, data: { status: 'PAID', transactionId: repaymentTx.id, paidAt: new Date() } });
     const remainingItems = (freshLoan.schedule ?? []).filter((s: any) => s.id !== due.id && ['SCHEDULED', 'UPCOMING', 'OVERDUE'].includes(s.status));
-    const remainingCents = remainingItems.reduce((sum: number, s: any) => sum + Number(s.amountCents), 0);
+    const remainingCents = remainingItems.reduce((sum: number, s: any) => sum + Number(s.principalCents ?? s.amountCents), 0);
     const next = remainingItems.sort((a: any, b: any) => a.sequence - b.sequence)[0];
     if (next) await tx.repaymentScheduleItem.update({ where: { id: next.id }, data: { status: 'UPCOMING' } });
     await tx.loan.update({ where: { id }, data: { status: remainingCents === 0 ? 'COMPLETED' : 'ACTIVE' } });

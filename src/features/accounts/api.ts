@@ -47,7 +47,7 @@ export const accountsApi = api.injectEndpoints({
         method: 'POST',
         body
       }),
-      invalidatesTags: [{ type: 'Account', id: 'LIST' }, 'Customer']
+      invalidatesTags: [{ type: 'Account', id: 'LIST' }, 'Customer', 'Analytics']
     }),
     updateAccountLimits: builder.mutation<AccountDTO, UpdateAccountLimitsInput>({
       query: ({ id, ...body }) => ({
@@ -58,7 +58,8 @@ export const accountsApi = api.injectEndpoints({
       invalidatesTags: (result, _error, arg) => [
         { type: 'Account', id: arg.id },
         { type: 'Account', id: 'LIST' },
-        'Customer'
+        'Customer',
+        'Analytics'
       ]
     })
   })

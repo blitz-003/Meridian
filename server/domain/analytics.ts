@@ -96,6 +96,12 @@ function periodMonths(period: string) {
   return 6;
 }
 
+function periodCaption(period: string) {
+  if (period === '12m') return 'Last 12 months';
+  if (period === 'ytd') return 'This year';
+  return 'Last 6 months';
+}
+
 function toAudit(a: any): AuditLogDTO {
   return { id: String(a.id), actor: String(a.actor?.name ?? a.actorId ?? 'System'), action: String(a.action ?? ''), entityType: String(a.entityType ?? ''), entityId: String(a.entityId ?? ''), createdAt: (a.createdAt instanceof Date ? a.createdAt.toISOString() : new Date(a.createdAt).toISOString()) };
 }
@@ -104,56 +110,73 @@ export async function getAdminAnalytics(period: string): Promise<AdminAnalyticsD
   const monthsCount = periodMonths(period);
   const months = lastNMonths(monthsCount);
   const since = new Date(Date.UTC(months[0].year, months[0].month, 1));
-  const [accounts, txs, loans, requests, flags, audits] = await Promise.all([
+  const [accounts, txs, loans, requests, flags, audits, customerCount, transactionCount] = await Promise.all([
     prisma.bankAccount.findMany({ include: { customer: true } }),
-    prisma.transaction.findMany({ where: { createdAt: { gte: since } }, include: { fromAccount: true, toAccount: true, initiatedBy: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.transaction.findMany({ where: { createdAt: { gte: since } }, orderBy: { createdAt: 'desc' } }),
     prisma.loan.findMany({ include: { customer: true, account: true, notes: { include: { author: true } }, schedule: true, repayments: { include: { fromAccount: true, toAccount: true, initiatedBy: true } } } }),
     prisma.moneyRequest.findMany({ include: { customer: true, account: true } }),
     prisma.flag.findMany({ include: { transaction: true } }),
-    prisma.auditLog.findMany({ include: { actor: true }, orderBy: { createdAt: 'desc' }, take: 10 })
+    prisma.auditLog.findMany({ include: { actor: true }, orderBy: { createdAt: 'desc' }, take: 10 }),
+    prisma.user.count({ where: { role: 'CUSTOMER' } }),
+    prisma.transaction.count()
   ]);
 
   const completed = txs.filter((t: any) => t.status === 'COMPLETED');
   const totalBalance = accounts.reduce((s: number, a: any) => s + Number(a.balanceCents ?? 0), 0);
-  const pendingItems = loans.filter((l: any) => ['PENDING', 'UNDER_REVIEW'].includes(l.status)).length + requests.filter((r: any) => r.status === 'PENDING').length + flags.filter((f: any) => f.status === 'OPEN').length;
+  const depositsCents = sumCents(completed, (t) => t.type === 'DEPOSIT');
+  const withdrawalsCents = sumCents(completed, (t) => t.type === 'WITHDRAWAL');
+  const pendingLoans = loans.filter((l: any) => ['PENDING', 'UNDER_REVIEW'].includes(l.status)).length;
+  const pendingRequests = requests.filter((r: any) => r.status === 'PENDING').length;
+  const openFlags = flags.filter((f: any) => f.status === 'OPEN').length;
   const fmtMoney = (cents: number) => `$${(cents / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+  const caption = periodCaption(period);
   const stats = [
-    { label: 'Total balance', value: fmtMoney(totalBalance), caption: 'Across all accounts' },
-    { label: 'Transactions', value: String(completed.length), caption: `Completed in ${period}` },
-    { label: 'Active loans', value: String(loans.filter((l: any) => l.status === 'ACTIVE').length), caption: 'Currently active' },
-    { label: 'Pending approvals', value: String(pendingItems), caption: 'Loans, requests, flags', href: '/admin/approvals' }
+    { label: 'Total customers', value: customerCount.toLocaleString('en-US'), caption: 'Registered' },
+    { label: 'Bank accounts', value: accounts.length.toLocaleString('en-US'), caption: 'Across all customers' },
+    { label: 'Total bank balance', value: fmtMoney(totalBalance), caption: 'Sum of all accounts' },
+    { label: 'Total transactions', value: transactionCount.toLocaleString('en-US'), caption: 'All time' },
+    { label: 'Total deposits', value: fmtMoney(depositsCents), caption },
+    { label: 'Total withdrawals', value: fmtMoney(withdrawalsCents), caption },
+    { label: 'Pending loan applications', value: pendingLoans.toLocaleString('en-US'), caption: 'Need a decision', href: '/admin/approvals?tab=loans' },
+    { label: 'Flagged transactions', value: openFlags.toLocaleString('en-US'), caption: 'Need review', href: '/admin/approvals?tab=flagged' }
   ];
 
-  const monthlyVolume: MonthPoint[] = months.map((m) => ({ month: m.label, value: Math.round(sumCents(completed, (t) => inMonth(new Date(t.createdAt), m.year, m.month)) / 100) }));
+  const monthlyVolume: MonthPoint[] = months.map((m) => ({ month: m.label, value: txs.filter((t: any) => inMonth(new Date(t.createdAt), m.year, m.month)).length }));
   const depositsVsWithdrawals = months.map((m) => ({
     month: m.label,
     deposits: Math.round(sumCents(completed, (t) => t.type === 'DEPOSIT' && inMonth(new Date(t.createdAt), m.year, m.month)) / 100),
     withdrawals: Math.round(sumCents(completed, (t) => t.type === 'WITHDRAWAL' && inMonth(new Date(t.createdAt), m.year, m.month)) / 100)
   }));
-  const monthlyActivity: MonthPoint[] = months.map((m) => ({ month: m.label, value: completed.filter((t: any) => inMonth(new Date(t.createdAt), m.year, m.month)).length }));
+  const monthlyActivity: MonthPoint[] = months.map((m) => ({ month: m.label, value: accounts.filter((a: any) => inMonth(new Date(a.createdAt), m.year, m.month)).length }));
 
   const byType = new Map<string, number>();
-  for (const a of accounts as any[]) byType.set(a.type, (byType.get(a.type) ?? 0) + Number(a.balanceCents ?? 0));
-  const totalTyped = Array.from(byType.values()).reduce((s, v) => s + v, 0);
-  const colors = ['#1d4ed8', '#059669', '#d97706'];
-  const accountDistribution: DistributionItem[] = Array.from(byType.entries()).map(([label, valueCents], i) => ({ label, valueCents, share: totalTyped ? Math.round((valueCents / totalTyped) * 100) : 0, color: colors[i % colors.length] }));
+  for (const a of accounts as any[]) byType.set(a.type, (byType.get(a.type) ?? 0) + 1);
+  const totalTyped = accounts.length || 1;
+  const colors = ['#1c69d4', '#6aa5ee', '#b9d3f4', '#dfe7f2'];
+  const accountDistribution: DistributionItem[] = Array.from(byType.entries()).map(([label, count], i) => ({ label, valueCents: count, share: Math.round((count / totalTyped) * 100), color: colors[i % colors.length] }));
 
   const loanCounts = {
     Approved: loans.filter((l: any) => ['APPROVED', 'ACTIVE', 'COMPLETED'].includes(l.status)).length,
-    Pending: loans.filter((l: any) => ['PENDING', 'UNDER_REVIEW'].includes(l.status)).length,
-    Rejected: loans.filter((l: any) => l.status === 'REJECTED').length
+    Rejected: loans.filter((l: any) => l.status === 'REJECTED').length,
+    'Pending and under review': pendingLoans
   };
   const loanTotal = Object.values(loanCounts).reduce((s, v) => s + v, 0) || 1;
-  const loanApprovalStats = [
-    { label: 'Approved', count: loanCounts.Approved, share: Math.round((loanCounts.Approved / loanTotal) * 100), color: '#059669' },
-    { label: 'Pending', count: loanCounts.Pending, share: Math.round((loanCounts.Pending / loanTotal) * 100), color: '#d97706' },
-    { label: 'Rejected', count: loanCounts.Rejected, share: Math.round((loanCounts.Rejected / loanTotal) * 100), color: '#dc2626' }
-  ];
+  const loanColors: Record<string, string> = {
+    Approved: '#1c69d4',
+    Rejected: '#6aa5ee',
+    'Pending and under review': '#b9d3f4'
+  };
+  const loanApprovalStats = Object.entries(loanCounts).map(([label, count]) => ({
+    label,
+    count,
+    share: Math.round((count / loanTotal) * 100),
+    color: loanColors[label]
+  }));
 
   const needsAttention = [
-    { label: 'Open flags', count: flags.filter((f: any) => f.status === 'OPEN').length, href: '/admin/approvals?tab=flagged' },
-    { label: 'Pending requests', count: requests.filter((r: any) => r.status === 'PENDING').length, href: '/admin/approvals?tab=requests' },
-    { label: 'Loan reviews', count: loans.filter((l: any) => ['PENDING', 'UNDER_REVIEW'].includes(l.status)).length, href: '/admin/approvals?tab=loans' }
+    { label: 'Loan reviews', count: pendingLoans, href: '/admin/approvals?tab=loans' },
+    { label: 'Pending requests', count: pendingRequests, href: '/admin/approvals?tab=requests' },
+    { label: 'Open flags', count: openFlags, href: '/admin/approvals?tab=flagged' }
   ];
 
   return { period, stats, monthlyVolume, accountDistribution, depositsVsWithdrawals, loanApprovalStats, monthlyActivity, needsAttention, recentActivity: audits.map(toAudit) };

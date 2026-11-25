@@ -48,10 +48,49 @@ function idempotencyHeaders() {
   return { 'Idempotency-Key': globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}` };
 }
 
+function looksLikeTransactionId(value: string) {
+  const trimmed = value.trim();
+  return trimmed.length >= 12 && !/\s/.test(trimmed) && !/^(MRD-|REQ-)/i.test(trimmed);
+}
+
+function matchesFilters(transaction: TransactionDTO, params: TransactionFilters) {
+  if (params.accountId && transaction.fromAccountId !== params.accountId && transaction.toAccountId !== params.accountId) return false;
+  if (params.type && transaction.type !== params.type) return false;
+  if (params.status && transaction.status !== params.status) return false;
+  if (params.from && new Date(transaction.createdAt) < new Date(params.from)) return false;
+  if (params.to && new Date(transaction.createdAt) > new Date(params.to)) return false;
+  if (params.direction && transaction.direction !== params.direction) return false;
+  return true;
+}
+
 export const transactionsApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getTransactions: builder.query<Paginated<TransactionDTO>, TransactionFilters>({
-      query: (params) => `/transactions${queryString(params as Record<string, unknown>)}`,
+      async queryFn(params, _queryApi, _extraOptions, baseQuery) {
+        const search = params.search?.trim();
+        if (search && looksLikeTransactionId(search)) {
+          const detail = await baseQuery(`/transactions/${encodeURIComponent(search)}`);
+          if ('data' in detail && detail.data) {
+            const wrapper = detail.data as { transaction?: TransactionDTO };
+            const transaction = wrapper.transaction ?? (detail.data as TransactionDTO);
+            const match = matchesFilters(transaction, params) ? transaction : null;
+            const page = Math.max(1, Number(params.page ?? 1));
+            const pageSize = Math.max(1, Number(params.pageSize ?? 10));
+            return {
+              data: {
+                items: match && page === 1 ? [match] : [],
+                total: match ? 1 : 0,
+                page,
+                pageSize,
+                totalPages: match ? 1 : 1
+              }
+            };
+          }
+        }
+        const result = await baseQuery(`/transactions${queryString(params as Record<string, unknown>)}`);
+        if (result.error) return { error: result.error };
+        return { data: result.data as Paginated<TransactionDTO> };
+      },
       providesTags: (result) => [
         { type: 'Transaction', id: 'LIST' },
         ...(result?.items?.map((item) => ({ type: 'Transaction' as const, id: item.id })) ?? [])

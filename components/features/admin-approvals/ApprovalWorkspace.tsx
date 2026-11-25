@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/src/app/hooks';
 import { showToast } from '@/src/features/ui/uiSlice';
 import type { FlagDTO, LoanDTO, MoneyRequestDTO } from '@/src/lib/types';
@@ -26,6 +27,7 @@ import LoanSection from './LoanSection';
 import RequestSection from './RequestSection';
 import {
   dispatchApprovalCounts,
+  parseApprovalTab,
   useApprovalExportSignal,
   useApprovalTabSignal
 } from './navigation';
@@ -37,14 +39,28 @@ type LoanOverrides = Record<string, Partial<LoanDTO>>;
 type RequestOverrides = Record<string, Partial<MoneyRequestDTO>>;
 type FlagOverrides = Record<string, Partial<FlagDTO>>;
 
+function Reveal({ index, children }: { index: number; children: ReactNode }) {
+  return (
+    <div className="reveal" style={{ animationDelay: `${index * 0.1}s` }}>
+      {children}
+    </div>
+  );
+}
+
 export default function ApprovalWorkspace() {
   const dispatch = useAppDispatch();
   const user = useAppSelector((state) => state.auth.user);
   const { tab, setTab } = useApprovalTabSignal('loans');
+  const searchParams = useSearchParams();
   const exportSignal = useApprovalExportSignal();
   const data = useApprovalsData();
   const loanDecision = useLoanDecisionMutation();
   const requestDecision = useRequestDecisionMutation();
+
+  useEffect(() => {
+    const tabParam = parseApprovalTab(searchParams.get('tab'));
+    if (tabParam) setTab(tabParam);
+  }, [searchParams, setTab]);
 
   const [loanFilters, setLoanFilters] = useState<LoanFilters>(initialLoanFilters);
   const [requestFilters, setRequestFilters] = useState<RequestFilters>(initialRequestFilters);
@@ -237,10 +253,10 @@ export default function ApprovalWorkspace() {
       <PageHeader title="Approvals" description="Decide on loans, money requests and flagged activity." />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Pending loans" value={counts.loans} caption="Need a decision" />
-        <StatCard label="Pending requests" value={counts.requests} caption="Deposits and withdrawals" />
-        <StatCard label="Flagged" value={counts.flagged} caption="Need review" />
-        <StatCard label="Approved this month" value={counts.approvedThisMonth} caption="Loans and requests" />
+        <Reveal index={0}><StatCard label="Pending loans" value={counts.loans} caption="Need a decision" /></Reveal>
+        <Reveal index={1}><StatCard label="Pending requests" value={counts.requests} caption="Deposits and withdrawals" /></Reveal>
+        <Reveal index={2}><StatCard label="Flagged" value={counts.flagged} caption="Need review" /></Reveal>
+        <Reveal index={3}><StatCard label="Approved this month" value={counts.approvedThisMonth} caption="Loans and requests" /></Reveal>
       </div>
 
       <Card className="surface p-6">

@@ -7,10 +7,13 @@ import {
   useGetCustomerQuery,
   useUpdateCustomerStatusMutation
 } from '@/src/features/customers/api';
+import {
+  useCreateAccountMutation,
+  useUpdateAccountLimitsMutation
+} from '@/src/features/accounts/api';
 import { formatAccountNumber, formatMoney, parseMoneyToCents } from '@/src/lib/money';
 import { formatDate } from '@/src/lib/dates';
 import { ACCOUNT_TYPE_LABEL, TRANSACTION_TYPE_LABEL } from '@/src/lib/constants';
-import type { AccountDTO } from '@/src/lib/types';
 import { Drawer, Dropdown, EmptyState, ErrorBanner, Field, Modal, SkeletonBlock, StatusBadge } from './ui';
 import {
   ConfirmDialog,
@@ -79,11 +82,12 @@ export function CustomerDrawer({
   const dispatch = useAppDispatch();
   const { data, isLoading, isError, refetch } = useGetCustomerQuery(customerId ?? '', { skip: !customerId });
   const [updateStatus, { isLoading: updating }] = useUpdateCustomerStatusMutation();
+  const [createAccountMutation, { isLoading: creatingAccount }] = useCreateAccountMutation();
+  const [updateAccountLimits, { isLoading: updatingLimits }] = useUpdateAccountLimitsMutation();
   const [tab, setTab] = useState<DrawerTab>('OVERVIEW');
   const [pendingAction, setPendingAction] = useState<StatusAction | null>(null);
   const [freezeTarget, setFreezeTarget] = useState<string | null>(null);
   const [accountEdits, setAccountEdits] = useState<Record<string, AccountEdit>>({});
-  const [createdAccounts, setCreatedAccounts] = useState<AccountDTO[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [newAccountType, setNewAccountType] = useState('SAVINGS');
   const [newNote, setNewNote] = useState('');
@@ -91,7 +95,6 @@ export function CustomerDrawer({
 
   useEffect(() => {
     setTab('OVERVIEW');
-    setCreatedAccounts([]);
     setVisibleTransactions(8);
     setAccountEdits({});
   }, [customerId]);
@@ -113,7 +116,7 @@ export function CustomerDrawer({
     });
   }, [data]);
 
-  const accounts = data ? [...data.accounts, ...createdAccounts] : [];
+  const accounts = data?.accounts ?? [];
   const status = data ? customerStatus(data) : '';
   const transactions = data?.recentTransactions ?? [];
 
@@ -130,65 +133,92 @@ export function CustomerDrawer({
     }
   };
 
-  const confirmFreeze = () => {
+  const confirmFreeze = async () => {
     if (!freezeTarget) return;
     const edit = accountEdits[freezeTarget];
-    const nextFrozen = !edit?.frozen;
-    setAccountEdits((current) => ({
-      ...current,
-      [freezeTarget]: { ...(current[freezeTarget] ?? { daily: '0', per: '0', error: undefined }), frozen: nextFrozen }
-    }));
-    dispatch(showToast(nextFrozen ? 'Account frozen' : 'Account unfrozen'));
-    setFreezeTarget(null);
+    if (!edit) return;
+    const account = accounts.find((item) => item.id === freezeTarget);
+    if (!account) return;
+    const nextFrozen = !edit.frozen;
+    try {
+      await updateAccountLimits({
+        id: freezeTarget,
+        dailyLimitCents: account.dailyLimitCents,
+        perTransferLimitCents: account.perTransferLimitCents,
+        frozen: nextFrozen
+      }).unwrap();
+      setAccountEdits((current) => ({
+        ...current,
+        [freezeTarget]: { ...current[freezeTarget], frozen: nextFrozen }
+      }));
+      dispatch(showToast(nextFrozen ? 'Account frozen' : 'Account unfrozen'));
+      setFreezeTarget(null);
+      refetch();
+      onChanged();
+    } catch {
+      dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
+    }
   };
 
-  const saveLimits = (accountId: string) => {
-    const edit = accountEdits[accountId];
+  const saveLimits = async (account: (typeof accounts)[number]) => {
+    const edit = accountEdits[account.id];
     if (!edit) return;
     const daily = parseMoneyToCents(edit.daily);
     const per = parseMoneyToCents(edit.per);
-    if (per > daily) {
+    let error: string | undefined;
+    if (daily < 0 || per < 0) error = 'Enter valid limits.';
+    else if (per > daily) error = 'The per transaction limit can’t be higher than the daily limit.';
+    if (error) {
       setAccountEdits((current) => ({
         ...current,
-        [accountId]: { ...current[accountId], error: 'The per transaction limit can’t be higher than the daily limit.' }
+        [account.id]: { ...current[account.id], error }
       }));
       return;
     }
-    setAccountEdits((current) => ({
-      ...current,
-      [accountId]: { ...current[accountId], error: undefined }
-    }));
-    dispatch(showToast('Limits saved'));
+    try {
+      await updateAccountLimits({
+        id: account.id,
+        dailyLimitCents: daily,
+        perTransferLimitCents: per,
+        frozen: account.status === 'FROZEN' || edit.frozen
+      }).unwrap();
+      setAccountEdits((current) => ({
+        ...current,
+        [account.id]: { ...current[account.id], frozen: account.status === 'FROZEN' || edit.frozen, error: undefined }
+      }));
+      dispatch(showToast('Limits saved'));
+      refetch();
+      onChanged();
+    } catch {
+      dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
+    }
   };
 
-  const createAccount = () => {
+  const createAccount = async () => {
     if (!data) return;
-    const number = Math.random().toString().replace(/\D/g, '').padEnd(12, '0').slice(0, 12);
-    const account: AccountDTO = {
-      id: `acc_new_${number}`,
-      number,
-      type: newAccountType as AccountDTO['type'],
-      status: 'ACTIVE',
-      balanceCents: 0,
-      availableCents: 0,
-      customerId: data.id,
-      customerName: data.name,
-      dailyLimitCents: data.dailyLimitCents,
-      perTransferLimitCents: 0,
-      minimumBalanceCents: 0
-    };
-    setCreatedAccounts((current) => [...current, account]);
-    setAccountEdits((current) => ({
-      ...current,
-      [account.id]: {
-        frozen: false,
-        daily: (data.dailyLimitCents / 100).toFixed(2),
-        per: '0.00'
-      }
-    }));
-    setCreateOpen(false);
-    setNewNote('');
-    dispatch(showToast('Account created'));
+    try {
+      const account = await createAccountMutation({
+        customerId: data.id,
+        type: newAccountType,
+        note: newNote.trim() || undefined,
+        openingBalanceCents: 0
+      }).unwrap();
+      setAccountEdits((current) => ({
+        ...current,
+        [account.id]: {
+          frozen: account.status === 'FROZEN',
+          daily: (account.dailyLimitCents / 100).toFixed(2),
+          per: (account.perTransferLimitCents / 100).toFixed(2)
+        }
+      }));
+      setCreateOpen(false);
+      setNewNote('');
+      dispatch(showToast('Account created'));
+      refetch();
+      onChanged();
+    } catch {
+      dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
+    }
   };
 
   return (
@@ -302,7 +332,7 @@ export function CustomerDrawer({
                         </Field>
                       </div>
                       {edit.error ? <p className="field-error">{edit.error}</p> : null}
-                      <button className="btn btn-ghost btn-sm mt-4" type="button" onClick={() => saveLimits(account.id)}>Save limits</button>
+                      <button className="btn btn-ghost btn-sm mt-4" type="button" disabled={updatingLimits} onClick={() => saveLimits(account)}>Save limits</button>
                     </div>
                   );
                 })
@@ -367,6 +397,7 @@ export function CustomerDrawer({
             : 'Money can’t leave or enter this account until you unfreeze it.'
         }
         confirmLabel={accountEdits[freezeTarget ?? '']?.frozen ? 'Unfreeze account' : 'Freeze account'}
+        busy={updatingLimits}
         onClose={() => setFreezeTarget(null)}
         onConfirm={confirmFreeze}
       />
@@ -382,7 +413,9 @@ export function CustomerDrawer({
         </div>
         <div className="mt-6 flex justify-end gap-3">
           <button className="btn btn-ghost" type="button" onClick={() => setCreateOpen(false)}>Cancel</button>
-          <button className="btn btn-primary" type="button" onClick={createAccount}>Create account</button>
+          <button className="btn btn-primary" type="button" disabled={creatingAccount} onClick={createAccount}>
+            {creatingAccount ? 'Creating…' : 'Create account'}
+          </button>
         </div>
       </Modal>
     </Drawer>

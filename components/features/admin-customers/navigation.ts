@@ -7,6 +7,20 @@ export type CustomerQuickFilter = 'ALL' | 'ACTIVE' | 'UNDER_REVIEW' | 'BLOCKED';
 export const CUSTOMER_FILTER_EVENT = 'meridian:admin-customer-filter';
 export const CUSTOMER_EXPORT_EVENT = 'meridian:admin-customer-export';
 
+export const CUSTOMER_QUICK_FILTERS: CustomerQuickFilter[] = ['ALL', 'ACTIVE', 'UNDER_REVIEW', 'BLOCKED'];
+
+export const CUSTOMER_FILTER_TO_STATUS: Record<CustomerQuickFilter, string> = {
+  ALL: 'ALL',
+  ACTIVE: 'ACTIVE',
+  UNDER_REVIEW: 'UNDER_REVIEW',
+  BLOCKED: 'BLOCKED'
+};
+
+export function parseCustomerQuickFilter(value: string | null | undefined): CustomerQuickFilter {
+  if (value === 'ACTIVE' || value === 'UNDER_REVIEW' || value === 'BLOCKED') return value;
+  return 'ALL';
+}
+
 export function dispatchCustomerFilter(filter: CustomerQuickFilter) {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent<CustomerQuickFilter>(CUSTOMER_FILTER_EVENT, { detail: filter }));

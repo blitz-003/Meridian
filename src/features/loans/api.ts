@@ -5,6 +5,7 @@ export interface LoanFilters {
   status?: LoanStatus | string;
   type?: string;
   search?: string;
+  appliedFrom?: string;
   page?: number;
   pageSize?: number;
 }

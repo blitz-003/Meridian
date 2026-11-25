@@ -1,4 +1,5 @@
-﻿import bcrypt from 'bcryptjs';
+﻿import { randomBytes } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { PrismaClient, Prisma } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -27,7 +28,29 @@ async function reset() {
 
 async function main() {
   await reset();
-  const [pw, pin] = await Promise.all([hash('Demo@1234'), hash('1234')]);
+  const [pw, pin, systemPasswordHash, systemPinHash] = await Promise.all([
+    hash('Demo@1234'),
+    hash('1234'),
+    hash(randomBytes(32).toString('hex')),
+    hash(randomBytes(32).toString('hex'))
+  ]);
+
+  await prisma.user.upsert({
+    where: { email: 'system@meridian.internal' },
+    update: { role: 'STAFF', status: 'INACTIVE' },
+    create: {
+      id: 'usr_system',
+      name: 'Meridian System',
+      email: 'system@meridian.internal',
+      phone: '+8801700000000',
+      passwordHash: systemPasswordHash,
+      pinHash: systemPinHash,
+      role: 'STAFF',
+      status: 'INACTIVE',
+      verificationStatus: 'VERIFIED',
+      mustChangePin: false
+    }
+  });
 
   const amina = await prisma.user.create({ data: { id: 'usr_amina', name: 'Amina Rahman', email: 'amina@demo.meridian.bank', phone: '+8801700000001', passwordHash: pw, pinHash: pin, role: 'CUSTOMER', status: 'ACTIVE', verificationStatus: 'VERIFIED', mustChangePin: false } });
   const nadia = await prisma.user.create({ data: { id: 'usr_nadia', name: 'Nadia Karim', email: 'nadia@demo.meridian.bank', phone: '+8801700000002', passwordHash: pw, pinHash: pin, role: 'STAFF', status: 'ACTIVE', verificationStatus: 'VERIFIED', mustChangePin: false } });

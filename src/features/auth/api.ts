@@ -1,5 +1,5 @@
 import { api } from '@/src/features/api';
-import type { UserDTO } from '@/src/lib/types';
+import type { AccountDTO, UserDTO } from '@/src/lib/types';
 
 export interface VerifyPinInput {
   pin: string;
@@ -8,6 +8,18 @@ export interface VerifyPinInput {
 export interface ChangePinInput {
   currentPin: string;
   newPin: string;
+}
+
+export interface RegisterInput {
+  email: string;
+  username: string;
+  password: string;
+  confirmPassword: string;
+}
+
+export interface RegisterResult {
+  customer: UserDTO;
+  account: AccountDTO;
 }
 
 export const authApi = api.injectEndpoints({
@@ -31,8 +43,16 @@ export const authApi = api.injectEndpoints({
         body
       }),
       invalidatesTags: ['Auth']
+    }),
+    register: builder.mutation<RegisterResult, RegisterInput>({
+      query: (body) => ({
+        url: '/auth/register',
+        method: 'POST',
+        body
+      }),
+      invalidatesTags: ['Auth', 'Account', 'Customer']
     })
   })
 });
 
-export const { useMeQuery, useVerifyPinMutation, useChangePinMutation } = authApi;
+export const { useMeQuery, useVerifyPinMutation, useChangePinMutation, useRegisterMutation } = authApi;

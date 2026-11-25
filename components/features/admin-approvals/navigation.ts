@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export type ApprovalTab = 'loans' | 'requests' | 'flagged';
 
@@ -20,6 +20,11 @@ export const APPROVAL_TABS: Array<{ key: ApprovalTab; label: string }> = [
   { key: 'requests', label: 'Deposits and withdrawals' },
   { key: 'flagged', label: 'Flagged' }
 ];
+
+export function parseApprovalTab(value: string | null | undefined): ApprovalTab | null {
+  if (value === 'loans' || value === 'requests' || value === 'flagged') return value;
+  return null;
+}
 
 export function dispatchApprovalTab(tab: ApprovalTab) {
   if (typeof window === 'undefined') return;
@@ -41,19 +46,17 @@ export function useApprovalTabSignal(initial: ApprovalTab = 'loans') {
 
   useEffect(() => {
     const handle = (event: Event) => {
-      const detail = (event as CustomEvent<ApprovalTab>).detail;
-      if (detail === 'loans' || detail === 'requests' || detail === 'flagged') {
-        setTabState(detail);
-      }
+      const detail = parseApprovalTab((event as CustomEvent<ApprovalTab>).detail);
+      if (detail) setTabState(detail);
     };
     window.addEventListener(APPROVAL_TAB_EVENT, handle);
     return () => window.removeEventListener(APPROVAL_TAB_EVENT, handle);
   }, []);
 
-  const setTab = (next: ApprovalTab) => {
+  const setTab = useCallback((next: ApprovalTab) => {
     setTabState(next);
     dispatchApprovalTab(next);
-  };
+  }, []);
 
   return { tab, setTab };
 }
@@ -71,13 +74,19 @@ export function useApprovalExportSignal() {
 }
 
 export function useApprovalCountsSignal() {
-  const [signal, setSignal] = useState<ApprovalCounts>({ loans: 0, requests: 0, flagged: 0, approvedThisMonth: 0 });
+  const [signal, setSignal] = useState<ApprovalCounts & { received: boolean }>({
+    loans: 0,
+    requests: 0,
+    flagged: 0,
+    approvedThisMonth: 0,
+    received: false
+  });
 
   useEffect(() => {
     const handle = (event: Event) => {
       const detail = (event as CustomEvent<ApprovalCounts>).detail;
       if (detail && typeof detail === 'object') {
-        setSignal(detail);
+        setSignal({ ...detail, received: true });
       }
     };
     window.addEventListener(APPROVAL_COUNTS_EVENT, handle);

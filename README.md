@@ -4,7 +4,7 @@ Meridian is a simulated digital banking management system built with Next.js App
 
 ## Application features
 
-- Public marketing homepage and role-based login with demo credentials.
+- Public marketing homepage, public self-registration with automatic sign-in, and role-based login with demo credentials.
 - Customer overview with account switching, balances, charts, active loan and recent activity.
 - Customer transfers between own accounts or to another Meridian customer; deposit and withdrawal requests.
 - Customer transaction history with filters, detail drawer, receipt download and statement export.
@@ -31,7 +31,7 @@ Feature modules live under `src/features`: `auth`, `accounts`, `transactions`, `
 
 ## Authentication strategy
 
-NextAuth credentials authenticate demo users against hashed passwords in PostgreSQL. JWT and session callbacks carry `id`, `role`, `status`, `verificationStatus` and `mustChangePin`. `middleware.ts` protects role routes, while `server/auth/guards.ts` and every API route enforce authorization server-side. Transaction PINs are stored as bcrypt hashes and verified on the server before transfers.
+NextAuth credentials authenticate demo users against hashed passwords in PostgreSQL. JWT and session callbacks carry `id`, `role`, `status`, `verificationStatus` and `mustChangePin`. `middleware.ts` protects role routes, while `server/auth/guards.ts` and every API route enforce authorization server-side, except the public `POST /api/auth/register` endpoint. Self-registration accepts only email, username, password and password confirmation; it creates an active customer with pending verification (which does not block login), stores the username as the display name, opens a default `SAVINGS` account, hashes the password and temporary PIN `1234` with bcrypt cost 10, leaves phone/national ID empty, and writes an audit entry under the seeded `system@meridian.internal` user. New users must change their PIN after sign-in. Transaction PINs are verified on the server before transfers.
 
 ## Transaction processing logic
 
@@ -61,7 +61,7 @@ See `.env.example` and `infrastructure_tech_stack.md`. Required variables: `DATA
 2. `npm install`
 3. Copy `.env.example` to `.env` and set the Supabase `DATABASE_URL` and `DIRECT_URL`.
 4. `npx prisma migrate dev --name init`
-5. `npm run db:seed`
+5. `npm run db:seed` (creates demo data and the inactive system user required by public registration)
 6. `npm run dev`
 7. Open `http://localhost:3000`.
 

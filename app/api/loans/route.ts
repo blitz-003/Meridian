@@ -8,6 +8,7 @@ const querySchema = z.object({
   status: z.string().optional(),
   type: z.string().optional(),
   search: z.string().optional(),
+  appliedFrom: z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid application date').optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(10)
 });

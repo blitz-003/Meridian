@@ -16,22 +16,28 @@ export function AddCustomerDialog({ open, onClose, onAdded }: { open: boolean; o
   const dispatch = useAppDispatch();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [nationalId, setNationalId] = useState('');
   const [accountType, setAccountType] = useState('SAVINGS');
-  const [errors, setErrors] = useState<{ name?: string; email?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string; email?: string; phone?: string; nationalId?: string }>({});
   const [createCustomer, { isLoading }] = useCreateCustomerMutation();
 
   const close = () => {
     setName('');
     setEmail('');
+    setPhone('');
+    setNationalId('');
     setAccountType('SAVINGS');
     setErrors({});
     onClose();
   };
 
   const submit = async () => {
-    const next: { name?: string; email?: string } = {};
+    const next: typeof errors = {};
     if (!name.trim()) next.name = 'Enter the customer’s full name.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) next.email = 'Enter a valid email address.';
+    if (!/^[+\d][\d\s()-]{6,}$/.test(phone.trim())) next.phone = 'Enter a valid phone number.';
+    if (nationalId.trim().length < 5) next.nationalId = 'Enter a valid national ID.';
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
@@ -40,8 +46,8 @@ export function AddCustomerDialog({ open, onClose, onAdded }: { open: boolean; o
         name: name.trim(),
         email: email.trim(),
         firstAccountType: accountType,
-        phone: '',
-        nationalId: ''
+        phone: phone.trim(),
+        nationalId: nationalId.trim()
       }).unwrap();
       dispatch(showToast('Customer added and sent for verification'));
       close();
@@ -49,7 +55,7 @@ export function AddCustomerDialog({ open, onClose, onAdded }: { open: boolean; o
     } catch (error) {
       const detail = error as { data?: { error?: { fieldErrors?: Record<string, string> } } };
       if (detail.data?.error?.fieldErrors) {
-        setErrors(detail.data.error.fieldErrors);
+        setErrors(detail.data.error.fieldErrors as typeof errors);
       } else {
         dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
       }
@@ -65,6 +71,12 @@ export function AddCustomerDialog({ open, onClose, onAdded }: { open: boolean; o
         </Field>
         <Field label="Email" error={errors.email}>
           <input className={`input ${errors.email ? 'input-error' : ''}`} type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+        </Field>
+        <Field label="Phone" error={errors.phone}>
+          <input className={`input ${errors.phone ? 'input-error' : ''}`} type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} />
+        </Field>
+        <Field label="National ID" error={errors.nationalId}>
+          <input className={`input ${errors.nationalId ? 'input-error' : ''}`} value={nationalId} onChange={(event) => setNationalId(event.target.value)} />
         </Field>
         <Field label="First account type">
           <Dropdown value={accountType} onChange={setAccountType} options={ACCOUNT_OPTIONS} ariaLabel="First account type" />

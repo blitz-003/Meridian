@@ -130,6 +130,7 @@
   .logo { font-weight:700; font-size:20px; text-decoration:none; letter-spacing:-.01em; color:var(--ink); }
   .logo i { display:inline-block; width:12px; height:12px; border-radius:50%; background:var(--blue); margin-right:8px; }
   .links { display:flex; gap:4px; }
+  .mobile-login { display:none; }
   .nl { padding:10px 16px; border-radius:9999px; font-size:15px; font-weight:600; text-decoration:none; color:var(--muted); transition:background .2s ease, color .2s ease; }
   .nl:hover { background:rgba(47,54,64,.07); color:var(--ink); }
   nav .btn { padding:11px 24px; }
@@ -557,6 +558,7 @@
   @media (max-width:860px) {
     nav { width:100%; padding-left:18px; }
     .links { display:none; }
+    .mobile-login { display:block; }
     .hero { height:auto; min-height:0; grid-template-columns:1fr; }
     .lp { min-height:auto; padding:112px 24px 52px; border-radius:0 0 var(--r-lg) 0; }
     .pic-wrap { height:auto; padding:28px 20px; justify-content:center; }
@@ -575,14 +577,16 @@
 
 <div class="navwrap">
   <nav aria-label="Main">
-    <a class="logo" href="#"><i></i>Meridian</a>
+    <a class="logo" href="/"><i></i>Meridian</a>
     <div class="links">
       <a class="nl" href="#products">Products</a>
       <a class="nl" href="#payments">Payments</a>
       <a class="nl" href="#growth">Growth</a>
       <a class="nl" href="#pricing">Pricing</a>
+      <a class="nl" href="/login">Log in</a>
     </div>
-    <a href="#" class="btn">Open account</a>
+    <a class="nl mobile-login" href="/login">Log in</a>
+    <a href="/register" class="btn">Open account</a>
   </nav>
 </div>
 
@@ -592,7 +596,7 @@
     <h1>Business banking that keeps up with your cash flow</h1>
     <p>Open an account online, pay suppliers anywhere, and see every balance in one place.</p>
     <div class="btns">
-      <a href="#" class="btn">Open an account</a>
+      <a href="/register" class="btn">Open an account</a>
       <a href="#pricing" class="btn white">See pricing</a>
     </div>
   </div>
@@ -617,19 +621,19 @@
         <i></i>
         <h3>Business accounts</h3>
         <p>Multi-currency accounts with sub-accounts for teams, projects and taxes.</p>
-        <a href="#">Explore accounts</a>
+        <a href="/register">Explore accounts</a>
       </div>
       <div class="fc3">
         <i></i>
         <h3>Payments</h3>
         <p>Pay suppliers and get paid by clients with clear fees and live exchange rates.</p>
-        <a href="#">Explore payments</a>
+        <a href="#payments">Explore payments</a>
       </div>
       <div class="fc3">
         <i></i>
         <h3>Cards and spend</h3>
         <p>Physical and virtual cards with limits, receipts and approvals built in.</p>
-        <a href="#">Explore cards</a>
+        <a href="#products">Explore cards</a>
       </div>
     </div>
   </div>
@@ -710,7 +714,7 @@
         <li>Alerts when a balance will run low</li>
         <li>One-click reports for your accountant</li>
       </ul>
-      <div class="btns"><a href="#" class="btn">See how it works</a></div>
+      <div class="btns"><a href="#payments" class="btn">See how it works</a></div>
     </div>
   </div>
 </section>
@@ -732,7 +736,7 @@
           <li>Two team cards</li>
           <li>Domestic payments</li>
         </ul>
-        <a href="#" class="btn">Get started</a>
+        <a href="/register" class="btn">Get started</a>
       </div>
       <div class="plan f">
         <h3 class="anim-heading">Growth</h3>
@@ -743,7 +747,7 @@
           <li>Unlimited virtual cards</li>
           <li>Batch payments and approvals</li>
         </ul>
-        <a href="#" class="btn">Choose Growth</a>
+        <a href="/register" class="btn">Choose Growth</a>
       </div>
       <div class="plan">
         <h3 class="anim-heading">Scale</h3>
@@ -754,7 +758,7 @@
           <li>Custom approval flows</li>
           <li>API access</li>
         </ul>
-        <a href="#" class="btn">Talk to us</a>
+        <a href="/register" class="btn">Talk to us</a>
       </div>
     </div>
   </div>
@@ -767,10 +771,10 @@
       <div class="thanos-dust" aria-hidden="true"></div>
       <h2 class="anim-heading">Bank with a team that protects your money</h2>
       <p class="lead anim-subheading">Two-step sign-in, payment approvals and real-time alerts come on every plan.</p>
-      <div class="search">
-        <input type="email" placeholder="Work email" aria-label="Work email">
-        <a href="#" class="btn">Get started</a>
-      </div>
+      <form class="search" action="/register" method="get">
+        <input type="email" name="email" placeholder="Work email" aria-label="Work email">
+        <button type="submit" class="btn">Get started</button>
+      </form>
     </div>
   </div>
 </section>
@@ -781,12 +785,12 @@
   <div class="wrap">
     <div class="fg">
       <div class="ft-anim">
-        <a class="logo" href="#" style="color:var(--ink)"><i></i>Meridian</a>
+        <a class="logo" href="/" style="color:var(--ink)"><i></i>Meridian</a>
         <p style="margin-top:10px;max-width:260px">Business banking for growing companies.</p>
       </div>
       <div class="ft-anim"><b>Products</b><a href="#products">Accounts</a><a href="#payments">Payments</a><a href="#products">Cards</a></div>
-      <div class="ft-anim"><b>Company</b><a href="#">About</a><a href="#">Careers</a><a href="#pricing">Pricing</a></div>
-      <div class="ft-anim"><b>Support</b><a href="#">Help centre</a><a href="#security">Security</a><a href="#">Contact us</a></div>
+      <div class="ft-anim"><b>Company</b><a href="#growth">About</a><a href="#growth">Careers</a><a href="#pricing">Pricing</a></div>
+      <div class="ft-anim"><b>Support</b><a href="#security">Help centre</a><a href="#security">Security</a><a href="#security">Contact us</a></div>
     </div>
     <div class="legal ft-anim">© 2026 Meridian. All rights reserved. Privacy · Terms</div>
   </div>

@@ -12,6 +12,8 @@ import { ToastHost } from '@/components/ui/ToastHost';
 export interface ShellLink {
   label: string;
   href: string;
+  current?: boolean;
+  onClick?: () => void;
 }
 
 export interface ShellPageLink {
@@ -26,6 +28,7 @@ interface DashboardShellProps {
   links: ShellLink[];
   current: string;
   pageLinks?: ShellPageLink[];
+  pageLinksLabel?: string;
   action?: ReactNode;
   children: ReactNode;
 }
@@ -49,6 +52,7 @@ interface SidebarContentProps {
   links: ShellLink[];
   current: string;
   pageLinks?: ShellPageLink[];
+  pageLinksLabel?: string;
   name: string;
   role: string;
   onSignOut: () => void;
@@ -59,6 +63,7 @@ function SidebarContent({
   links,
   current,
   pageLinks,
+  pageLinksLabel = 'On this page',
   name,
   role,
   onSignOut,
@@ -70,30 +75,44 @@ function SidebarContent({
         <Logo light />
       </div>
       <nav className="flex flex-col gap-1.5" aria-label="Main navigation">
-        {links.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            onClick={onNavigate}
-            className={cn('side-link', link.href === current && 'active')}
-            aria-current={link.href === current ? 'page' : undefined}
-          >
-            {link.label}
-          </Link>
-        ))}
+        {links.map((link) => {
+          const isCurrent = link.current ?? link.href === current;
+          return (
+            <Link
+              key={link.href}
+              href={link.href}
+              onClick={() => {
+                link.onClick?.();
+                onNavigate();
+              }}
+              className={cn('side-link', isCurrent && 'active')}
+              aria-current={isCurrent ? 'page' : undefined}
+            >
+              {link.label}
+            </Link>
+          );
+        })}
       </nav>
       {pageLinks?.length ? (
         <div className="mt-7 border-t border-white/10 pt-5">
-          <p className="px-4 text-[13px] font-semibold text-muted-d">On this page</p>
+          <p className="px-4 text-[13px] font-semibold text-muted-d">{pageLinksLabel}</p>
           <div className="mt-2 flex flex-col gap-1">
             {pageLinks.map((link) => {
               const className = cn('side-link', (link.active || link.current) && 'active');
               if (link.href) {
-                return (
-                  <Link key={link.label} href={link.href} onClick={onNavigate} className={className}>
-                    {link.label}
-                  </Link>
-                );
+                  return (
+                    <Link
+                      key={link.href ?? link.label}
+                      href={link.href}
+                      onClick={() => {
+                        link.onClick?.();
+                        onNavigate();
+                      }}
+                      className={className}
+                    >
+                      {link.label}
+                    </Link>
+                  );
               }
               return (
                 <button
@@ -123,7 +142,7 @@ function SidebarContent({
   );
 }
 
-export function DashboardShell({ links, current, pageLinks = [], action, children }: DashboardShellProps) {
+export function DashboardShell({ links, current, pageLinks = [], pageLinksLabel, action, children }: DashboardShellProps) {
   const dispatch = useAppDispatch();
   const router = useRouter();
   const { data: session } = useSession();
@@ -177,7 +196,7 @@ export function DashboardShell({ links, current, pageLinks = [], action, childre
     );
     if (link.href) {
       return (
-        <Link key={link.label} href={link.href} className={className}>
+        <Link key={link.href ?? link.label} href={link.href} onClick={link.onClick} className={className}>
           {link.label}
         </Link>
       );
@@ -197,6 +216,7 @@ export function DashboardShell({ links, current, pageLinks = [], action, childre
             <SidebarContent
               links={links}
               current={current}
+              pageLinksLabel={pageLinksLabel}
               name={name}
               role={role}
               onSignOut={handleSignOut}
@@ -270,6 +290,7 @@ export function DashboardShell({ links, current, pageLinks = [], action, childre
               links={links}
               current={current}
               pageLinks={pageLinks}
+              pageLinksLabel={pageLinksLabel}
               name={name}
               role={role}
               onSignOut={handleSignOut}

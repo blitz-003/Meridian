@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import type { ZodType } from 'zod';
 import type { ApiErrorBody } from '@/src/lib/types';
@@ -33,7 +34,20 @@ export function apiError(
   return new ApiError(status, code, message, details, fieldErrors);
 }
 
+function conflictError(error: unknown): ApiError | null {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return null;
+  const meta = error.meta as { target?: unknown } | undefined;
+  const rawTarget = meta?.target;
+  const targets = Array.isArray(rawTarget) ? rawTarget.map(String) : [String(rawTarget ?? '')];
+  if (targets.some((target) => target.toLowerCase().includes('email'))) {
+    return apiError(409, 'EMAIL_EXISTS', 'A user with this email already exists.');
+  }
+  return apiError(409, 'CONFLICT', 'This record already exists.');
+}
+
 export function handleApiError(error: unknown) {
+  const conflict = conflictError(error);
+  if (conflict) return handleApiError(conflict);
   if (error instanceof ApiError) {
     const body: ApiErrorBody = {
       error: {

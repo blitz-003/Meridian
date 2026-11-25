@@ -10,7 +10,7 @@ This document defines the HTTP boundary between the Next.js frontend and the bac
 - Pagination: `page` (1-based) and `pageSize` (default 10, max 100). Responses include `{ items, total, page, pageSize, totalPages }`.
 - Errors: `{ error: { code, message, details?, fieldErrors? } }` with an appropriate HTTP status.
 - Idempotency: mutating money endpoints require an `Idempotency-Key` header. Replaying the same key returns the original result.
-- Authorization: session cookie from NextAuth. Every request is checked server-side against the role and ownership rules in this document.
+- Authorization: session cookie from NextAuth. Every request is checked server-side against the role and ownership rules in this document, except endpoints explicitly marked public.
 - FastAPI rewrite boundary: route handlers are thin adapters over service functions. Service inputs/outputs match the DTOs below and contain no Next.js-specific code.
 
 ## Roles and permissions
@@ -19,7 +19,7 @@ This document defines the HTTP boundary between the Next.js frontend and the bac
 |---|---|---|---|
 | Read own accounts/transactions/loans/requests | Yes | No | No |
 | Read all customers/transactions | No | Yes | Yes |
-| Register/verify customers, create accounts | No | Yes | Yes |
+| Register/verify other customers, create accounts | No | Yes | Yes |
 | Review/flag transactions | No | Yes | Yes |
 | Approve deposits/withdrawals up to staff limit | No | Yes | Yes |
 | Approve deposits/withdrawals above staff limit | No | No | Yes |
@@ -58,6 +58,54 @@ Request: `{ "currentPin": "1234", "newPin": "5678" }`
 Response: `{ "changed": true }`
 
 Five failed login attempts lock the account for five minutes. Five failed PIN attempts create a flag and temporarily block transfers.
+
+### `POST /api/auth/register`
+
+Public self-registration. No session, role guard or staff approval is required. Email is stored in lowercase, the password and a temporary PIN are bcrypt hashed, and one `SAVINGS` account is opened in the same database transaction. The username is stored as the user's display name. Phone and national ID are left empty. The new user is `CUSTOMER` / `ACTIVE` / `PENDING` with `mustChangePin: true`; pending verification does not block NextAuth sign-in. A `CUSTOMER_SELF_REGISTERED` audit entry is written with the id of the seeded system user (`system@meridian.internal`).
+
+Request:
+
+```json
+{
+  "email": "Jane@Example.com",
+  "username": "janedoe",
+  "password": "StrongPass123",
+  "confirmPassword": "StrongPass123"
+}
+```
+
+Username is required and cannot be empty. Password requires at least 8 characters and both password fields must match. The temporary PIN is `1234`; the user is asked to change it after sign-in. Account limits come from `BankSettings`, falling back to 1000000/500000/10000 cents.
+
+Response `201`:
+
+```json
+{
+  "customer": {
+    "id": "usr_new",
+    "name": "janedoe",
+    "email": "jane@example.com",
+    "role": "CUSTOMER",
+    "status": "ACTIVE",
+    "verificationStatus": "PENDING",
+    "mustChangePin": true
+  },
+  "account": {
+    "id": "acc_new",
+    "number": "100244719083",
+    "type": "SAVINGS",
+    "status": "ACTIVE",
+    "balanceCents": 0,
+    "availableCents": 0,
+    "customerId": "usr_new",
+    "customerName": "janedoe",
+    "dailyLimitCents": 1000000,
+    "perTransferLimitCents": 500000,
+    "minimumBalanceCents": 10000
+  }
+}
+```
+
+No hashes, passwords or PINs are returned. Errors: `400 VALIDATION_ERROR` with field errors keyed by request field (including `confirmPassword`); `409 EMAIL_EXISTS` for an existing email or a unique-email race; `409 CONFLICT` for other unique constraints; `500 REGISTRATION_UNAVAILABLE` if the seeded system actor is missing. The client signs in with `signIn('credentials', { redirect: false, email, password, role: 'CUSTOMER' })` after a successful response.
 
 ## Account endpoints
 
@@ -241,4 +289,4 @@ Returns notifications for the signed-in user, newest first.
 - `200` success, `201` created, `204` no content where applicable.
 - `400` validation failure, `401` unauthenticated, `403` forbidden, `404` not found, `409` invalid state/conflict, `422` business-rule failure, `429` rate limited, `500` unexpected failure.
 
-Business failures use stable codes such as `INSUFFICIENT_BALANCE`, `ACCOUNT_FROZEN`, `INVALID_PIN`, `DAILY_LIMIT_EXCEEDED`, `SELF_APPROVAL_FORBIDDEN`, `STAFF_LIMIT_EXCEEDED`, `IDEMPOTENCY_CONFLICT`.
+Business failures use stable codes such as `INSUFFICIENT_BALANCE`, `ACCOUNT_FROZEN`, `INVALID_PIN`, `DAILY_LIMIT_EXCEEDED`, `SELF_APPROVAL_FORBIDDEN`, `STAFF_LIMIT_EXCEEDED`, `IDEMPOTENCY_CONFLICT`, `EMAIL_EXISTS`, `REGISTRATION_UNAVAILABLE`.
