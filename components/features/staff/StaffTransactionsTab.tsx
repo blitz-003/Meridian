@@ -8,6 +8,7 @@ import {
   useGetTransactionsQuery
 } from '@/src/features/transactions/api';
 import { useDecideRequestMutation, useGetRequestsQuery } from '@/src/features/requests/api';
+import { useCreateFlagMutation } from '@/src/features/approvals/api';
 import { formatAccountNumber, formatMoney } from '@/src/lib/money';
 import { formatDate } from '@/src/lib/dates';
 import { TRANSACTION_TYPE_LABEL } from '@/src/lib/constants';
@@ -61,6 +62,7 @@ export function StaffTransactionsTab() {
   const [flagTarget, setFlagTarget] = useState<TransactionDTO | null>(null);
   const [decision, setDecision] = useState<'APPROVE' | 'REJECT' | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
+  const [createFlag, { isLoading: flagging }] = useCreateFlagMutation();
 
   const queryArgs = useMemo(
     () => ({
@@ -121,19 +123,22 @@ export function StaffTransactionsTab() {
       setDecision(null);
       setDecisionReason('');
       setSelectedId(null);
-      refetch();
     } catch {
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }
   };
 
-  const confirmFlag = (_reason: string, _note: string) => {
-    if (flagTarget && !flaggedIds.includes(flagTarget.id)) {
-      setFlaggedIds((ids) => [...ids, flagTarget.id]);
+  const confirmFlag = async (reason: string, note: string) => {
+    if (!flagTarget) return;
+    try {
+      await createFlag({ transactionId: flagTarget.id, reason, note }).unwrap();
+      if (!flaggedIds.includes(flagTarget.id)) setFlaggedIds((ids) => [...ids, flagTarget.id]);
+      setFlagOpen(false);
+      setFlagTarget(null);
+      dispatch(showToast('Flagged. The admin has been notified.'));
+    } catch {
+      dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }
-    setFlagOpen(false);
-    setFlagTarget(null);
-    dispatch(showToast('Flagged. The admin has been notified.'));
   };
 
   const markReviewed = () => {
@@ -147,11 +152,6 @@ export function StaffTransactionsTab() {
     setFlagTarget(item);
     setFlagOpen(true);
   };
-
-  const rules: string[] = [];
-  if (current && current.amountCents >= 900_000) rules.push('Large amount');
-  if (current?.type === 'FUND_TRANSFER') rules.push('New recipient');
-  if (current?.status === 'FAILED') rules.push('Failed attempt');
 
   return (
     <div>
@@ -299,14 +299,6 @@ export function StaffTransactionsTab() {
               </div>
             </div>
 
-            {rules.length > 0 ? (
-              <div className="mt-5 flex flex-wrap gap-2">
-                {rules.map((rule) => (
-                  <span key={rule} className="badge badge-neutral">{rule}</span>
-                ))}
-              </div>
-            ) : null}
-
             {isOwn ? (
               <p className="mt-6 rounded-2xl bg-[#fdf2dc] p-3 text-[13px] text-[#8a5a00]">
                 You can’t review your own transaction.
@@ -344,6 +336,7 @@ export function StaffTransactionsTab() {
 
       <FlagDialog
         open={flagOpen}
+        busy={flagging}
         onClose={() => {
           setFlagOpen(false);
           setFlagTarget(null);

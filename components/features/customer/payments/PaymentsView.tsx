@@ -8,6 +8,8 @@ import { ACCOUNT_TYPE_LABEL } from '@/src/lib/constants';
 import type { MoneyRequestDTO, TransactionDTO } from '@/src/lib/types';
 import { useAppDispatch } from '@/src/app/hooks';
 import { showToast } from '@/src/features/ui/uiSlice';
+import { useRequestTwoFactorChallengeMutation } from '@/src/features/two-factor/api';
+import { TwoFactorDialog } from '@/components/features/two-factor/TwoFactorDialog';
 import {
   accountOptionLabel,
   isAccountUsable,
@@ -89,12 +91,18 @@ export default function PaymentsView() {
   const [requestDate, setRequestDate] = useState(todayInputValue);
   const [requestDescription, setRequestDescription] = useState('');
   const [requestErrors, setRequestErrors] = useState<Record<string, string>>({});
+  const [twoFactorOpen, setTwoFactorOpen] = useState(false);
+  const [pendingTransfer, setPendingTransfer] = useState<TransferPayload | null>(null);
+  const [challengeId, setChallengeId] = useState('');
+  const [previewCode, setPreviewCode] = useState('');
+  const [twoFactorError, setTwoFactorError] = useState('');
 
   const accountsResult = useCustomerAccounts();
   const requestsResult = useCustomerRequests({ pageSize: 100 });
   const transactionsResult = useCustomerTransactions({ pageSize: 100 });
   const transferMutation = useCustomerTransferMutation();
   const requestMutation = useCustomerRequestMutation();
+  const [requestChallenge] = useRequestTwoFactorChallengeMutation();
 
   const accounts = accountsResult.accounts;
   const usableAccounts = accounts.filter(isAccountUsable);
@@ -220,18 +228,7 @@ export default function PaymentsView() {
     return Object.keys(next).length === 0;
   };
 
-  const sendTransfer = async () => {
-    if (!fromAccount) return;
-    const amountCents = parseMoneyToCents(amountInput);
-    const payload: TransferPayload = {
-      fromAccountId: fromAccount.id,
-      mode: mode === 'own' ? 'OWN_ACCOUNT' : 'ANOTHER_CUSTOMER',
-      toAccountId: mode === 'own' ? toId : null,
-      recipientAccountNumber: mode === 'customer' ? recipientDigits : null,
-      amountCents,
-      description,
-      pin
-    };
+  const completeTransfer = async (payload: TransferPayload) => {
     try {
       const result = await transferMutation.trigger(payload).unwrap();
       const transaction = unwrapTransaction(result) ?? ({
@@ -239,12 +236,12 @@ export default function PaymentsView() {
         reference: '',
         type: 'FUND_TRANSFER',
         status: 'COMPLETED',
-        amountCents,
+        amountCents: payload.amountCents,
         feeCents: 0,
-        description,
+        description: payload.description,
         createdAt: new Date().toISOString(),
-        fromAccountId: fromAccount.id,
-        fromAccountNumber: fromAccount.number,
+        fromAccountId: payload.fromAccountId,
+        fromAccountNumber: fromAccount?.number ?? '',
         toAccountId: payload.toAccountId,
         toAccountNumber: payload.recipientAccountNumber,
         direction: 'OUT',
@@ -253,6 +250,9 @@ export default function PaymentsView() {
       } satisfies TransactionDTO);
       setSuccess({ transaction, toLabel: targetLabel() });
       setReviewOpen(false);
+      setTwoFactorOpen(false);
+      setPendingTransfer(null);
+      setTwoFactorError('');
       dispatch(showToast('Transfer completed'));
       accountsResult.refetch?.();
       transactionsResult.refetch?.();
@@ -260,6 +260,7 @@ export default function PaymentsView() {
     } catch (error) {
       const parsed = parseApiError(error);
       setReviewOpen(false);
+      setTwoFactorError(parsed.message);
       const fieldErrors: Record<string, string> = {};
       Object.entries(parsed.fieldErrors).forEach(([key, value]) => {
         const normalized = key.includes('pin') ? 'pin' : key.includes('recipient') ? 'recipient' : key.includes('amount') ? 'amount' : key;
@@ -268,6 +269,39 @@ export default function PaymentsView() {
       setErrors((current) => ({ ...current, ...fieldErrors }));
       dispatch(showToast('Something went wrong. Nothing was sent.', 'error'));
     }
+  };
+
+  const sendTransfer = async () => {
+    if (!fromAccount) return;
+    const amountCents = parseMoneyToCents(amountInput);
+    const payload: TransferPayload = {
+      fromAccountId: fromAccount.id,
+      mode: mode === 'own' ? 'OWN_ACCOUNT' : 'OTHER_ACCOUNT',
+      toAccountId: mode === 'own' ? toId : null,
+      recipientAccountNumber: mode === 'customer' ? recipientDigits : null,
+      amountCents,
+      description,
+      pin
+    };
+    try {
+      const challenge = await requestChallenge({ action: 'TRANSFER', payload: { amountCents } }).unwrap();
+      if (!challenge.required) {
+        await completeTransfer(payload);
+        return;
+      }
+      setChallengeId(challenge.challengeId ?? '');
+      setPreviewCode(challenge.previewCode ?? '');
+      setTwoFactorError('');
+      setPendingTransfer(payload);
+      setTwoFactorOpen(true);
+    } catch {
+      dispatch(showToast('Could not start verification. Nothing was sent.', 'error'));
+    }
+  };
+
+  const confirmTwoFactor = async (code: string) => {
+    if (!pendingTransfer || !challengeId) return;
+    await completeTransfer({ ...pendingTransfer, twoFactor: { challengeId, code } });
   };
 
   const submitRequest = async () => {
@@ -670,6 +704,19 @@ export default function PaymentsView() {
           <InfoLine label="Total" value={formatMoney(parseMoneyToCents(amountInput))} />
         </div>
       </Modal>
+
+      <TwoFactorDialog
+        open={twoFactorOpen}
+        busy={transferMutation.isLoading}
+        previewCode={previewCode}
+        error={twoFactorError}
+        onClose={() => {
+          setTwoFactorOpen(false);
+          setPendingTransfer(null);
+          setTwoFactorError('');
+        }}
+        onConfirm={confirmTwoFactor}
+      />
     </CustomerShell>
   );
 }

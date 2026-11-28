@@ -20,8 +20,12 @@ export const notificationsApi = api.injectEndpoints({
     getNotifications: builder.query<NotificationDTO[] | { items: NotificationDTO[] }, NotificationFilters>({
       query: (params) => `/notifications${queryString(params as Record<string, unknown>)}`,
       providesTags: ['Notification']
+    }),
+    markNotificationRead: builder.mutation<{ updated: boolean }, string>({
+      query: (id) => ({ url: `/notifications/${id}/read`, method: 'PATCH' }),
+      invalidatesTags: ['Notification']
     })
   })
 });
 
-export const { useGetNotificationsQuery } = notificationsApi;
+export const { useGetNotificationsQuery, useMarkNotificationReadMutation } = notificationsApi;

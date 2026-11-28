@@ -4,6 +4,7 @@ import { prisma } from '@/server/data/prisma';
 import { apiError } from '@/server/api/errors';
 import { nextTransactionReference } from '@/server/domain/ids';
 import { createNotification } from '@/server/domain/notifications';
+import { sendNotificationEmail } from '@/server/mail/notify';
 import type { LoanDTO, LoanNoteDTO, RepaymentScheduleItemDTO, TransactionDTO, UserDTO } from '@/src/lib/types';
 
 export type LoanWithDetailsDTO = LoanDTO & {
@@ -298,19 +299,27 @@ export async function decideLoan(id: string, viewer: UserDTO, input: z.infer<typ
     if (reason.length < 10) throw apiError(400, 'VALIDATION_ERROR', 'Rejection reason must be at least 10 characters.', undefined, { reason: 'Reason must be at least 10 characters.' });
     await prisma.$transaction(async (tx: any) => {
       await tx.loan.update({ where: { id }, data: { status: 'REJECTED', rejectionReason: reason, decidedByUserId: viewer.id, decidedAt: new Date() } });
-      await createNotification(tx, existing.customerId, 'LOAN_REJECTED', 'Loan application rejected', reason, { loanId: id });
+      await createNotification(tx, existing.customerId, 'LOAN_REJECTED', 'Loan application rejected', reason, { loanId: id }, { eventKey: `loan:${id}:rejected` });
       await tx.auditLog.create({ data: { actorId: viewer.id, action: 'LOAN_REJECTED', entityType: 'Loan', entityId: id, afterJson: { reason } as any } });
+    });
+    await sendNotificationEmail({
+      to: existing.customer.email,
+      template: 'loanRejected',
+      data: { loanType: existing.type, reason },
+      eventKey: `loan:${id}:rejected`
     });
     return getLoanById(id, viewer);
   }
 
+  let amountCents = 0;
+  let reference = '';
   await prisma.$transaction(async (tx: any) => {
     const loan = await tx.loan.findUnique({ where: { id } });
     if (!loan || !['PENDING', 'UNDER_REVIEW'].includes(loan.status)) throw apiError(409, 'INVALID_STATE', 'Loan has already been decided.');
     const account = await tx.bankAccount.findUnique({ where: { id: loan.accountId } });
     if (!account) throw apiError(404, 'NOT_FOUND', 'Disbursement account not found.');
-    const amountCents = Number(loan.requestedAmountCents);
-    const reference = await nextTransactionReference(tx);
+    amountCents = Number(loan.requestedAmountCents);
+    reference = await nextTransactionReference(tx);
     const balanceAfterCents = Number(account.balanceCents) + amountCents;
     const disbursement = await tx.transaction.create({
       data: {
@@ -343,8 +352,14 @@ export async function decideLoan(id: string, viewer: UserDTO, input: z.infer<typ
         disbursementTransactionId: disbursement.id
       }
     });
-    await createNotification(tx, loan.customerId, 'LOAN_APPROVED', 'Loan approved', `Your ${loan.type} loan was approved and disbursed.`, { loanId: id, transactionId: disbursement.id });
+    await createNotification(tx, loan.customerId, 'LOAN_APPROVED', 'Loan approved', `Your ${loan.type} loan was approved and disbursed.`, { loanId: id, transactionId: disbursement.id }, { eventKey: `loan:${id}:approved` });
     await tx.auditLog.create({ data: { actorId: viewer.id, action: 'LOAN_APPROVED', entityType: 'Loan', entityId: id, afterJson: { amountCents, disbursementTransactionId: disbursement.id } as any } });
+  });
+  await sendNotificationEmail({
+    to: existing.customer.email,
+    template: 'loanApproved',
+    data: { loanType: existing.type, amountCents, reference },
+    eventKey: `loan:${id}:approved`
   });
   return getLoanById(id, viewer);
 }

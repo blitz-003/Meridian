@@ -5,8 +5,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { DashboardShell, type ShellPageLink } from '@/components/layout/DashboardShell';
-import { useAppDispatch, useAppSelector } from '@/src/app/hooks';
-import { useGetAdminAnalyticsQuery } from '@/src/features/analytics/api';
+import { useAppDispatch } from '@/src/app/hooks';
 import { showToast } from '@/src/features/ui/uiSlice';
 import { ROLE_HOME } from '@/src/lib/constants';
 import { Card } from '@/components/features/admin-customers/ui';
@@ -22,9 +21,9 @@ import {
   APPROVAL_TABS,
   dispatchApprovalExport,
   dispatchApprovalTab,
-  useApprovalCountsSignal,
   useApprovalTabSignal
 } from '@/components/features/admin-approvals/navigation';
+import { useGetApprovalStatsQuery } from '@/src/features/stats/api';
 
 type SessionUser = { id?: string; name?: string | null; email?: string | null; role?: string };
 
@@ -69,13 +68,11 @@ function AdminLayoutContent({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const dispatch = useAppDispatch();
-  const { data: session, status } = useSession();
-  const reduxUser = useAppSelector((state) => state.auth.user);
+  const { data: session } = useSession();
   const sessionUser = session?.user as SessionUser | undefined;
-  const role = reduxUser?.role ?? sessionUser?.role;
+  const role = sessionUser?.role;
   const { tab: approvalTab } = useApprovalTabSignal('loans');
-  const counts = useApprovalCountsSignal();
-  const { data: analytics } = useGetAdminAnalyticsQuery({ period: '6m' }, { skip: role !== 'ADMIN' });
+  const { data: approvalStats } = useGetApprovalStatsQuery();
 
   const isOverview = pathname.startsWith('/admin/overview');
   const isCustomers = pathname.startsWith('/admin/customers');
@@ -83,12 +80,10 @@ function AdminLayoutContent({ children }: { children: ReactNode }) {
   const isSettings = pathname.startsWith('/admin/settings');
   const quickFilter = parseCustomerQuickFilter(searchParams.get('filter'));
 
-  const attentionCount = (tab: string) =>
-    analytics?.needsAttention.find((item) => item.href.endsWith(`tab=${tab}`))?.count ?? 0;
   const tabCounts = {
-    loans: counts.received ? counts.loans : attentionCount('loans'),
-    requests: counts.received ? counts.requests : attentionCount('requests'),
-    flagged: counts.received ? counts.flagged : attentionCount('flagged')
+    loans: approvalStats?.pendingLoans ?? 0,
+    requests: approvalStats?.pendingRequests ?? 0,
+    flagged: approvalStats?.flagged ?? 0
   };
   const pendingApprovals = tabCounts.loans + tabCounts.requests + tabCounts.flagged;
 
@@ -117,8 +112,6 @@ function AdminLayoutContent({ children }: { children: ReactNode }) {
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }
   }, [dispatch, quickFilter, searchParams]);
-
-  if (status === 'loading' && !reduxUser) return <LoadingScreen />;
 
   if (role !== 'ADMIN') {
     const home = ROLE_HOME[role ?? 'CUSTOMER'] ?? ROLE_HOME.CUSTOMER;

@@ -1,8 +1,6 @@
 'use client';
 
-import { useGetLoansQuery } from '@/src/features/loans/api';
-import { useGetCustomersQuery } from '@/src/features/customers/api';
-import { useGetTransactionsQuery } from '@/src/features/transactions/api';
+import { useGetStaffStatsQuery } from '@/src/features/stats/api';
 import { Card, PageHeader, StatCard } from './ui';
 import { useRegisterCustomerSignal, useStaffTab } from './navigation';
 import { RegisterCustomerDialog } from './RegisterCustomerDialog';
@@ -13,11 +11,7 @@ import { StaffTransactionsTab } from './StaffTransactionsTab';
 export function StaffReviewQueue() {
   const { tab } = useStaffTab();
   const registerSignal = useRegisterCustomerSignal();
-
-  const { data: pendingTransactions } = useGetTransactionsQuery({ status: 'PENDING', pageSize: 1 } as never);
-  const { data: flaggedTransactions } = useGetTransactionsQuery({ status: 'FLAGGED', pageSize: 1 } as never);
-  const { data: pendingLoans } = useGetLoansQuery({ status: 'PENDING', pageSize: 1 } as never);
-  const { data: unverifiedCustomers } = useGetCustomersQuery({ verification: 'PENDING', pageSize: 1 } as never);
+  const { data: stats } = useGetStaffStatsQuery();
 
   return (
     <div className="mx-auto w-full max-w-[1160px] space-y-4">
@@ -29,14 +23,14 @@ export function StaffReviewQueue() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Pending transactions"
-          value={(pendingTransactions?.total ?? 0).toLocaleString()}
+          value={(stats?.pendingTransactions ?? 0).toLocaleString()}
           caption="Waiting for review"
         />
-        <StatCard label="Loans to review" value={(pendingLoans?.total ?? 0).toLocaleString()} caption="Applications" />
-        <StatCard label="Flagged today" value={(flaggedTransactions?.total ?? 0).toLocaleString()} caption="Sent to admin" />
+        <StatCard label="Loans to review" value={(stats?.pendingLoans ?? 0).toLocaleString()} caption="Applications" />
+        <StatCard label="Flagged today" value={(stats?.flaggedTransactions ?? 0).toLocaleString()} caption="Sent to admin" />
         <StatCard
           label="Unverified customers"
-          value={(unverifiedCustomers?.total ?? 0).toLocaleString()}
+          value={(stats?.unverifiedCustomers ?? 0).toLocaleString()}
           caption="Need checking"
         />
       </div>

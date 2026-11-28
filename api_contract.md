@@ -107,6 +107,18 @@ Response `201`:
 
 No hashes, passwords or PINs are returned. Errors: `400 VALIDATION_ERROR` with field errors keyed by request field (including `confirmPassword`); `409 EMAIL_EXISTS` for an existing email or a unique-email race; `409 CONFLICT` for other unique constraints; `500 REGISTRATION_UNAVAILABLE` if the seeded system actor is missing. The client signs in with `signIn('credentials', { redirect: false, email, password, role: 'CUSTOMER' })` after a successful response.
 
+## Two-factor step-up endpoints
+
+Sensitive actions (settings updates, PIN changes, reversals, loan decisions, account freeze/limit changes) and transfers above `twoFactorTransferThresholdCents` require email-based verification. The action and payload used when requesting a challenge must be repeated when verifying or submitting the protected request.
+
+### `POST /api/two-factor/challenge`
+Authenticated. Request: `{ "action": "TRANSFER", "payload": { "amountCents": 15000000 } }`. Returns `{ "required": true, "challengeId": "...", "previewCode"?: "123456" }`, or `{ "required": false }` when the action does not need step-up. `previewCode` is only present when SMTP is not configured and the environment is not production. Codes expire after 5 minutes and allow 5 attempts.
+
+### `POST /api/two-factor/verify`
+Authenticated. Request: `{ "challengeId": "...", "code": "123456", "action": "TRANSFER", "payload": { "amountCents": 15000000 } }`. Response: `{ "verified": true }`. Errors: `400 INVALID_CHALLENGE | CHALLENGE_EXPIRED | CHALLENGE_USED`, `401 INVALID_CODE | TOO_MANY_ATTEMPTS`.
+
+Protected mutations accept an optional `twoFactor: { "challengeId": "...", "code": "123456" }` field: `POST /api/auth/pin/change` (payload `{}`), `POST /api/transfers` (payload `{ "amountCents" }`), `PATCH /api/loans/:id/decision` (payload `{ "loanId", "decision" }`), `PATCH /api/accounts/:id/limits` (payload `{ "accountId", "dailyLimitCents", "perTransferLimitCents", "frozen" }`), `POST /api/transactions/:id/reverse` (payload `{ "transactionId" }`) and `PATCH /api/settings` (payload = request body without `twoFactor`). Missing or invalid verification returns `401 TWO_FACTOR_REQUIRED`.
+
 ## Account endpoints
 
 ### `GET /api/accounts`
@@ -183,10 +195,13 @@ Request:
   "toAccountId": "acc_current_amina",
   "recipientAccountNumber": null,
   "amountCents": 25000,
-  "description": "Monthly savings",
-  "pin": "1234"
+   "description": "Monthly savings",
+   "pin": "1234",
+   "twoFactor": { "challengeId": "...", "code": "123456" }
 }
 ```
+
+`twoFactor` is optional and only required for transfers above the configured threshold.
 
 Response: `{ "transaction": TransactionDTO, "receiverTransaction": TransactionDTO, "balances": { "from": 2461050, "to": 337000 } }`. Validation errors include: recipient not found, same account, insufficient balance, min balance, per-transfer limit, daily limit, frozen/inactive account, invalid PIN.
 
@@ -255,11 +270,14 @@ Admin only. Status/type/reason filters and pagination.
 ### `GET /api/flags/:id`
 Admin/staff. Returns transaction, reason, flagger note and customer history.
 
+### `POST /api/flags`
+Staff/admin. Request: `{ "transactionId": "...", "reason": "LARGE_TRANSACTION|RAPID_TRANSFERS|NEW_RECIPIENT|FAILED_PIN|OTHER", "note": "..." }`. Creates a `STAFF` flag with an audit entry and admin/staff notifications. Automatic rules (`LARGE_TRANSACTION`, `RAPID_TRANSFERS`, `NEW_RECIPIENT`, `FAILED_PIN`) are evaluated after transfers using the thresholds in bank settings and dedupe against open flags for the same transaction and reason.
+
 ### `PATCH /api/flags/:id/clear`
 Admin only. Clears the flag without changing the transaction.
 
 ### `POST /api/transactions/:id/reverse`
-Admin only. Reverses balances with a compensating ledger entry, keeps the original transaction status `REVERSED`, and records an audit entry.
+Admin only. Optional body `twoFactor`. Reverses balances with a compensating ledger entry, keeps the original transaction status `REVERSED`, and records an audit entry.
 
 ## Analytics endpoints
 
@@ -269,17 +287,29 @@ Customer dashboard data for the selected account and six-month period: stats, sp
 ### `GET /api/analytics/admin`
 Query: `period=6m|12m|ytd`. Admin-only totals, charts, distributions, attention counts and recent activity. All values are derived from database records.
 
+### `GET /api/analytics/customer/dashboard`
+Customer-only combined dashboard payload for the selected account: accounts, overview stats and six-month analytics in one request.
+
+### `GET /api/stats/customers`
+Admin-only customer counts: `total`, `underReview`, `active` and `blocked`.
+
+### `GET /api/stats/staff`
+Staff-only queue counts: `pendingTransactions`, `flaggedTransactions`, `pendingLoans` and `unverifiedCustomers`.
+
+### `GET /api/stats/approvals`
+Admin-only approval counts: `pendingLoans`, `pendingRequests`, `flagged` and `approvedThisMonth`.
+
 ## Settings endpoints
 
 ### `GET /api/settings`
-Admin-only current bank settings, suspicious rules, security options and activity log.
+Admin-only current bank settings, suspicious rules, security options, monthly `flagCounts` and activity log.
 
 ### `PATCH /api/settings`
 Admin-only partial update. Validates that per-transaction maximum <= daily limit and minimum balance <= per-transaction maximum. Writes an audit log entry and returns updated settings plus new activity log entries.
 
 ## Notifications
 
-Notifications are created as database records by each workflow: money received, transfer completed, deposit approved, withdrawal rejected, loan approved/rejected, account frozen and flag raised.
+Notifications are created as database records by each workflow: money received, transfer completed, deposit approved, withdrawal rejected, loan approved/rejected, account frozen and flag raised. Records carry an optional `eventKey` used to deduplicate repeated workflow events. With SMTP configured, the same events are also delivered by email.
 
 ### `GET /api/notifications`
 Returns notifications for the signed-in user, newest first.

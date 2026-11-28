@@ -7,7 +7,7 @@ import { store } from '@/src/app/store';
 
 export function Providers({ children }: { children: ReactNode }) {
   return (
-    <SessionProvider>
+    <SessionProvider refetchOnWindowFocus={false}>
       <Provider store={store}>{children}</Provider>
     </SessionProvider>
   );

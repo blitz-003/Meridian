@@ -16,7 +16,7 @@ import type {
   MoneyRequestDTO,
   TransactionDTO
 } from '@/src/lib/types';
-import type { ApprovalCounts } from './navigation';
+import type { ApprovalCounts, ApprovalTab } from './navigation';
 
 type QueryState<T> = {
   data?: T;
@@ -81,8 +81,8 @@ function unwrapCount(record: Record<string, unknown> | undefined, keys: string[]
   return fallback;
 }
 
-export function useApprovalsData() {
-  const result = useApprovalsBase({ pageSize: 100 });
+export function useApprovalsData(tab?: ApprovalTab) {
+  const result = useApprovalsBase({ type: tab, pageSize: 100 });
   const raw = result.data;
   const loans = unwrapList<LoanDTO>(raw, ['loans', 'applications', 'loanApplications']);
   const requests = unwrapList<MoneyRequestDTO>(raw, ['requests', 'moneyRequests']);
@@ -111,7 +111,7 @@ export function useFlagDetail(flagId?: string) {
 
 export function useLoanDecisionMutation() {
   const [trigger, state] = useDecideLoanMutation() as unknown as [
-    (payload: { id: string; decision: 'APPROVE' | 'REJECT'; reason?: string }) => MutationResult,
+    (payload: { id: string; decision: 'APPROVE' | 'REJECT'; reason?: string; twoFactor?: { challengeId: string; code: string } }) => MutationResult,
     MutationState
   ];
   return { trigger, ...state };
@@ -135,7 +135,7 @@ export function useClearFlagMutationAction() {
 
 export function useReverseTransactionMutationAction() {
   const [trigger, state] = useReverseTransactionMutation() as unknown as [
-    (payload: { id?: string; transactionId?: string; reason?: string }) => MutationResult,
+    (payload: { id?: string; transactionId?: string; reason?: string; twoFactor?: { challengeId: string; code: string } }) => MutationResult,
     MutationState
   ];
   return { trigger, ...state };

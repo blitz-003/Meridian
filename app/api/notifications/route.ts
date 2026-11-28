@@ -14,7 +14,8 @@ export async function GET() {
       title: String(n.title),
       body: String(n.body ?? ''),
       createdAt: (n.createdAt instanceof Date ? n.createdAt.toISOString() : new Date(n.createdAt).toISOString()),
-      readAt: n.readAt ? (n.readAt instanceof Date ? n.readAt.toISOString() : new Date(n.readAt).toISOString()) : null
+      readAt: n.readAt ? (n.readAt instanceof Date ? n.readAt.toISOString() : new Date(n.readAt).toISOString()) : null,
+      eventKey: n.eventKey ?? null
     }));
     return NextResponse.json({ items: dto });
   } catch (error) {

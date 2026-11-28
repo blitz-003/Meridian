@@ -1,5 +1,5 @@
 import { api } from '@/src/features/api';
-import type { AdminAnalyticsDTO, CustomerAnalyticsDTO } from '@/src/lib/types';
+import type { AccountOverviewDTO, AccountDTO, AdminAnalyticsDTO, CustomerAnalyticsDTO } from '@/src/lib/types';
 
 export interface CustomerAnalyticsFilters {
   accountId?: string;
@@ -12,6 +12,13 @@ export interface AdminAnalyticsFilters {
 
 type CustomerAnalyticsArg = string | CustomerAnalyticsFilters;
 type AdminAnalyticsArg = string | AdminAnalyticsFilters;
+type CustomerDashboardArg = string | { accountId?: string };
+
+export interface CustomerDashboardDTO {
+  accounts: AccountDTO[];
+  overview: AccountOverviewDTO;
+  analytics: CustomerAnalyticsDTO;
+}
 
 function queryString(params: Record<string, unknown>) {
   const search = new URLSearchParams();
@@ -31,6 +38,13 @@ export const analyticsApi = api.injectEndpoints({
       },
       providesTags: ['Analytics', { type: 'Account', id: 'LIST' }]
     }),
+    getCustomerDashboard: builder.query<CustomerDashboardDTO, CustomerDashboardArg>({
+      query: (arg) => {
+        const params = typeof arg === 'string' ? { accountId: arg } : arg ?? {};
+        return `/analytics/customer/dashboard${queryString(params as Record<string, unknown>)}`;
+      },
+      providesTags: ['Analytics', { type: 'Account', id: 'LIST' }]
+    }),
     getAdminAnalytics: builder.query<AdminAnalyticsDTO, AdminAnalyticsArg>({
       query: (arg) => {
         const params: AdminAnalyticsFilters = typeof arg === 'string' ? { period: arg } : arg ?? {};
@@ -44,4 +58,4 @@ export const analyticsApi = api.injectEndpoints({
   })
 });
 
-export const { useGetCustomerAnalyticsQuery, useGetAdminAnalyticsQuery } = analyticsApi;
+export const { useGetCustomerAnalyticsQuery, useGetCustomerDashboardQuery, useGetAdminAnalyticsQuery } = analyticsApi;

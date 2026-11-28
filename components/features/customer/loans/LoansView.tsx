@@ -574,7 +574,7 @@ export default function LoansView() {
                     <Link
                       key={repayment.id}
                       href={`/customer/transactions?txn=${encodeURIComponent(repayment.id)}`}
-                      className="info-row hover:bg-blue-tint/50"
+                      className="info-row hover:bg-blue-tint"
                     >
                       <span>
                         <span className="block font-semibold text-ink">

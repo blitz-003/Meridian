@@ -15,7 +15,7 @@ export interface TransactionFilters {
 
 export interface CreateTransferInput {
   fromAccountId: string;
-  mode: 'OWN_ACCOUNT' | 'ANOTHER_CUSTOMER';
+  mode: 'OWN_ACCOUNT' | 'OTHER_ACCOUNT';
   toAccountId?: string | null;
   recipientAccountNumber?: string | null;
   amountCents: number;

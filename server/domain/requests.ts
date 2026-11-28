@@ -4,6 +4,8 @@ import type { MoneyRequestDTO, Paginated, UserDTO } from '@/src/lib/types';
 import { Prisma } from '@prisma/client';
 import { nextRequestReference, nextTransactionReference } from './ids';
 import { createNotification } from './notifications';
+import { sendNotificationEmail } from '@/server/mail/notify';
+import type { MailTemplateData, MailTemplateName } from '@/server/mail/templates';
 import { transactionDto } from './accounts';
 
 function requestDto(r: any): MoneyRequestDTO {
@@ -69,7 +71,8 @@ export async function createRequest(user: UserDTO, data: { type: 'DEPOSIT' | 'WI
 }
 
 export async function decideRequest(user: UserDTO, id: string, decision: 'APPROVE' | 'REJECT', reason?: string | null) {
-  return prisma.$transaction(async (tx) => {
+  let mail: { to: string | null; template: MailTemplateName; data: MailTemplateData; eventKey: string } | null = null;
+  const result = await prisma.$transaction(async (tx) => {
     const reqRows = await tx.$queryRaw<any[]>(Prisma.sql`SELECT * FROM "MoneyRequest" WHERE id = ${id} FOR UPDATE`);
     const req = reqRows[0];
     if (!req) throw apiError(404, 'NOT_FOUND', 'Request not found.');
@@ -80,11 +83,19 @@ export async function decideRequest(user: UserDTO, id: string, decision: 'APPROV
     const staffLimit = settings?.staffApprovalLimitCents ?? 500000;
     if (user.role === 'STAFF' && req.amountCents > staffLimit) throw apiError(403, 'STAFF_LIMIT_EXCEEDED', 'Staff approval limit exceeded.');
     if (user.role !== 'STAFF' && user.role !== 'ADMIN') throw apiError(403, 'FORBIDDEN', 'You do not have access.');
+    const customer = await tx.user.findUnique({ where: { id: req.customerId }, select: { email: true } });
+    const eventKey = `request:${id}:${decision.toLowerCase()}`;
 
     if (decision === 'REJECT') {
       const updated = await tx.moneyRequest.update({ where: { id }, data: { status: 'REJECTED', decidedByUserId: user.id, decisionReason: reason ?? null, decidedAt: new Date() }, include: { customer: true, account: true } });
-      await createNotification(tx, req.customerId, 'REQUEST_REJECTED', 'Request rejected', `${req.type === 'DEPOSIT' ? 'Deposit' : 'Withdrawal'} request ${req.reference} was rejected.`, {});
+      await createNotification(tx, req.customerId, 'REQUEST_REJECTED', 'Request rejected', `${req.type === 'DEPOSIT' ? 'Deposit' : 'Withdrawal'} request ${req.reference} was rejected.`, {}, { eventKey });
       await tx.auditLog.create({ data: { actorId: user.id, action: 'REQUEST_REJECTED', entityType: 'MoneyRequest', entityId: id, afterJson: { reason: reason ?? null } as any } });
+      mail = {
+        to: customer?.email ?? null,
+        template: req.type === 'WITHDRAWAL' ? 'withdrawalRejected' : 'depositRejected',
+        data: { amountCents: req.amountCents, reference: req.reference, reason: reason ?? undefined },
+        eventKey
+      };
       return requestDto(updated);
     }
 
@@ -130,8 +141,16 @@ export async function decideRequest(user: UserDTO, id: string, decision: 'APPROV
     });
 
     const updated = await tx.moneyRequest.update({ where: { id }, data: { status: 'APPROVED', decidedByUserId: user.id, decisionReason: reason ?? null, decidedAt: new Date() }, include: { customer: true, account: true } });
-    await createNotification(tx, req.customerId, req.type === 'DEPOSIT' ? 'DEPOSIT_APPROVED' : 'WITHDRAWAL_APPROVED', `${req.type === 'DEPOSIT' ? 'Deposit' : 'Withdrawal'} approved`, `Request ${req.reference} was approved.`, { transactionId: txn.id });
+    await createNotification(tx, req.customerId, req.type === 'DEPOSIT' ? 'DEPOSIT_APPROVED' : 'WITHDRAWAL_APPROVED', `${req.type === 'DEPOSIT' ? 'Deposit' : 'Withdrawal'} approved`, `Request ${req.reference} was approved.`, { transactionId: txn.id }, { eventKey });
     await tx.auditLog.create({ data: { actorId: user.id, action: 'REQUEST_APPROVED', entityType: 'MoneyRequest', entityId: id, afterJson: { transactionId: txn.id } as any } });
+    mail = {
+      to: customer?.email ?? null,
+      template: req.type === 'DEPOSIT' ? 'depositApproved' : 'withdrawalApproved',
+      data: { amountCents: req.amountCents, reference: req.reference },
+      eventKey
+    };
     return requestDto(updated);
   });
+  if (mail) await sendNotificationEmail(mail);
+  return result;
 }

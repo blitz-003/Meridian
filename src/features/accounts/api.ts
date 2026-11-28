@@ -17,6 +17,7 @@ export interface UpdateAccountLimitsInput {
   dailyLimitCents?: number;
   perTransferLimitCents?: number;
   frozen?: boolean;
+  twoFactor?: { challengeId: string; code: string };
 }
 
 type DetailArg = string | { id: string };

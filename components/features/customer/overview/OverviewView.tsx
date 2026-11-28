@@ -9,9 +9,7 @@ import type { MonthPoint } from '@/src/lib/types';
 import {
   accountOptionLabel,
   isAccountUsable,
-  useCustomerAccountOverview,
-  useCustomerAccounts,
-  useCustomerAnalytics
+  useCustomerDashboard
 } from '@/components/features/customer/shared/api';
 import {
   accountTitle,
@@ -95,18 +93,12 @@ function LoadingStat() {
 export default function OverviewView() {
   const router = useRouter();
   const [accountId, setAccountId] = useState('');
-  const accountsResult = useCustomerAccounts();
-  const overviewResult = useCustomerAccountOverview(accountId);
-  const analyticsResult = useCustomerAnalytics(accountId);
+  const dashboard = useCustomerDashboard();
 
-  const analyticsAccounts = analyticsResult.analytics?.accounts;
-  const accounts = useMemo(
-    () => (accountsResult.accounts.length ? accountsResult.accounts : analyticsAccounts ?? []),
-    [accountsResult.accounts, analyticsAccounts]
-  );
-  const overview = overviewResult.overview ?? analyticsResult.analytics ?? null;
-  const loading = accountsResult.isLoading || (Boolean(accountId) && (overviewResult.isLoading || analyticsResult.isLoading));
-  const failed = accountsResult.isError || overviewResult.isError || analyticsResult.isError;
+  const accounts = dashboard.accounts;
+  const overview = dashboard.overview;
+  const loading = Boolean(dashboard.isLoading);
+  const failed = Boolean(dashboard.isError);
   const selectedAccount = findAccount(accounts, accountId);
   const frozen = Boolean(selectedAccount && !isAccountUsable(selectedAccount));
 
@@ -141,9 +133,7 @@ export default function OverviewView() {
   ];
 
   const retry = () => {
-    accountsResult.refetch?.();
-    overviewResult.refetch?.();
-    analyticsResult.refetch?.();
+    dashboard.refetch?.();
   };
 
   return (

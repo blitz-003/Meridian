@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useSearchParams } from 'next/navigation';
 import { useAppDispatch, useAppSelector } from '@/src/app/hooks';
 import { showToast } from '@/src/features/ui/uiSlice';
+import { useGetApprovalStatsQuery } from '@/src/features/stats/api';
+import { useRequestTwoFactorChallengeMutation } from '@/src/features/two-factor/api';
+import { TwoFactorDialog } from '@/components/features/two-factor/TwoFactorDialog';
 import type { FlagDTO, LoanDTO, MoneyRequestDTO } from '@/src/lib/types';
 import {
   useApprovalsData,
@@ -53,9 +56,16 @@ export default function ApprovalWorkspace() {
   const { tab, setTab } = useApprovalTabSignal('loans');
   const searchParams = useSearchParams();
   const exportSignal = useApprovalExportSignal();
-  const data = useApprovalsData();
+  const data = useApprovalsData(tab);
+  const { data: approvalStats } = useGetApprovalStatsQuery();
   const loanDecision = useLoanDecisionMutation();
   const requestDecision = useRequestDecisionMutation();
+  const [requestChallenge] = useRequestTwoFactorChallengeMutation();
+  const [twoFactorOpen, setTwoFactorOpen] = useState(false);
+  const [pendingLoanDecision, setPendingLoanDecision] = useState<{ loan: LoanDTO; decision: Decision; reason?: string } | null>(null);
+  const [challengeId, setChallengeId] = useState('');
+  const [previewCode, setPreviewCode] = useState('');
+  const [twoFactorError, setTwoFactorError] = useState('');
 
   useEffect(() => {
     const tabParam = parseApprovalTab(searchParams.get('tab'));
@@ -118,12 +128,12 @@ export default function ApprovalWorkspace() {
 
   const counts = useMemo(
     () => ({
-      loans: loans.filter((loan) => isOpenLoan(loan.status)).length || data.counts.loans,
-      requests: requests.filter((request) => request.status === 'PENDING').length || data.counts.requests,
-      flagged: flags.filter((flag) => flag.status === 'OPEN').length || data.counts.flagged,
-      approvedThisMonth: data.counts.approvedThisMonth
+      loans: approvalStats?.pendingLoans ?? loans.filter((loan) => isOpenLoan(loan.status)).length,
+      requests: approvalStats?.pendingRequests ?? requests.filter((request) => request.status === 'PENDING').length,
+      flagged: approvalStats?.flagged ?? flags.filter((flag) => flag.status === 'OPEN').length,
+      approvedThisMonth: approvalStats?.approvedThisMonth ?? 0
     }),
-    [loans, requests, flags, data.counts]
+    [approvalStats, loans, requests, flags]
   );
 
   useEffect(() => {
@@ -186,11 +196,14 @@ export default function ApprovalWorkspace() {
     if (exportSignal > 0) exportCurrent();
   }, [exportSignal, exportCurrent]);
 
-  const handleLoanDecided = async (loan: LoanDTO, decision: Decision, reason?: string) => {
+  const applyLoanDecision = async (
+    loan: LoanDTO,
+    decision: Decision,
+    reason?: string,
+    twoFactor?: { challengeId: string; code: string }
+  ) => {
     try {
-      await loanDecision
-        .trigger({ id: loan.id, decision, reason })
-        .unwrap();
+      await loanDecision.trigger({ id: loan.id, decision, reason, twoFactor }).unwrap();
       setLoanOverrides((current) => ({
         ...current,
         [loan.id]: {
@@ -200,11 +213,39 @@ export default function ApprovalWorkspace() {
           decidedByUserId: user?.id ?? null
         }
       }));
+      setTwoFactorOpen(false);
+      setPendingLoanDecision(null);
+      setTwoFactorError('');
       dispatch(showToast(decision === 'APPROVE' ? 'Loan approved. Customer notified.' : 'Application rejected. Customer notified.'));
       retry();
-    } catch {
+    } catch (error) {
+      const detail = error as { data?: { error?: { message?: string } } };
+      setTwoFactorError(detail?.data?.error?.message ?? '');
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }
+  };
+
+  const handleLoanDecided = async (loan: LoanDTO, decision: Decision, reason?: string) => {
+    const payload = { loanId: loan.id, decision };
+    try {
+      const challenge = await requestChallenge({ action: 'LOAN_DECISION', payload }).unwrap();
+      if (!challenge.required) {
+        await applyLoanDecision(loan, decision, reason);
+        return;
+      }
+      setChallengeId(challenge.challengeId ?? '');
+      setPreviewCode(challenge.previewCode ?? '');
+      setTwoFactorError('');
+      setPendingLoanDecision({ loan, decision, reason });
+      setTwoFactorOpen(true);
+    } catch {
+      dispatch(showToast('Could not start verification. Nothing was changed.', 'error'));
+    }
+  };
+
+  const confirmLoanTwoFactor = async (code: string) => {
+    if (!pendingLoanDecision || !challengeId) return;
+    await applyLoanDecision(pendingLoanDecision.loan, pendingLoanDecision.decision, pendingLoanDecision.reason, { challengeId, code });
   };
 
   const handleRequestDecided = async (request: MoneyRequestDTO, decision: Decision, reason?: string) => {
@@ -312,6 +353,21 @@ export default function ApprovalWorkspace() {
           <span>Decisions apply right away.</span>
         </div>
       </Card>
+
+      <TwoFactorDialog
+        open={twoFactorOpen}
+        busy={loanDecision.isLoading}
+        previewCode={previewCode}
+        error={twoFactorError}
+        title="Verify loan decision"
+        description="Enter the 6-digit code emailed to you before making this decision."
+        onClose={() => {
+          setTwoFactorOpen(false);
+          setPendingLoanDecision(null);
+          setTwoFactorError('');
+        }}
+        onConfirm={confirmLoanTwoFactor}
+      />
     </div>
   );
 }

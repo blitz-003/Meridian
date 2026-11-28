@@ -12,6 +12,8 @@ import '@/src/features/approvals/api';
 import '@/src/features/analytics/api';
 import '@/src/features/settings/api';
 import '@/src/features/notifications/api';
+import '@/src/features/stats/api';
+import '@/src/features/two-factor/api';
 
 export const store = configureStore({
   reducer: {

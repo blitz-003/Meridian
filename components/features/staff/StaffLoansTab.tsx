@@ -82,7 +82,6 @@ export function StaffLoansTab() {
       await addNote({ id: loan.id, note: note.trim() }).unwrap();
       setNote('');
       dispatch(showToast('Internal note added'));
-      refetch();
     } catch {
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }
@@ -95,7 +94,6 @@ export function StaffLoansTab() {
       setForwardOpen(false);
       setSelectedId(null);
       dispatch(showToast('Forwarded to the admin'));
-      refetch();
     } catch {
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }

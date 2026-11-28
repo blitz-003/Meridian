@@ -17,6 +17,12 @@ export interface ClearFlagInput {
   id: string;
 }
 
+export interface CreateFlagInput {
+  transactionId: string;
+  reason: FlagReason | string;
+  note: string;
+}
+
 export interface ReverseTransactionInput {
   id?: string;
   transactionId?: string;
@@ -85,6 +91,19 @@ export const approvalsApi = api.injectEndpoints({
       query: (arg) => `/flags/${detailId(arg)}`,
       providesTags: (_result, _error, arg) => [{ type: 'Flag', id: detailId(arg) }]
     }),
+    createFlag: builder.mutation<FlagDTO, CreateFlagInput>({
+      query: (body) => ({
+        url: '/flags',
+        method: 'POST',
+        headers: idempotencyHeaders(),
+        body
+      }),
+      invalidatesTags: [
+        { type: 'Approval', id: 'flagged' },
+        'Approval',
+        'Analytics'
+      ]
+    }),
     clearFlag: builder.mutation<FlagDTO, ClearFlagInput>({
       query: ({ id }) => ({
         url: `/flags/${id}/clear`,
@@ -114,5 +133,10 @@ export const approvalsApi = api.injectEndpoints({
   })
 });
 
-export const { useGetApprovalsQuery, useGetFlagQuery, useClearFlagMutation, useReverseTransactionMutation } =
-  approvalsApi;
+export const {
+  useGetApprovalsQuery,
+  useGetFlagQuery,
+  useCreateFlagMutation,
+  useClearFlagMutation,
+  useReverseTransactionMutation
+} = approvalsApi;

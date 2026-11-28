@@ -3,7 +3,6 @@
 import type { ReactNode } from 'react';
 import { useSession } from 'next-auth/react';
 import { DashboardShell } from '@/components/layout/DashboardShell';
-import { useAppSelector } from '@/src/app/hooks';
 import { ROLE_HOME } from '@/src/lib/constants';
 import { Card } from '@/components/features/staff/ui';
 import {
@@ -22,21 +21,12 @@ type SessionUser = {
 
 export default function StaffLayout({ children }: { children: ReactNode }) {
   const { data: session, status } = useSession();
-  const reduxUser = useAppSelector((state) => state.auth.user);
   const { tab } = useStaffTab();
   const sessionUser = session?.user as SessionUser | undefined;
 
-  const role = reduxUser?.role ?? sessionUser?.role;
+  const role = sessionUser?.role;
 
-  if (status === 'loading' && !reduxUser) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas">
-        <Card className="surface w-[min(420px,calc(100vw-32px))] p-8 text-center muted">Loading your workspace…</Card>
-      </div>
-    );
-  }
-
-  if (role !== 'STAFF') {
+  if (status === 'authenticated' && role !== 'STAFF') {
     const home = ROLE_HOME[role ?? 'CUSTOMER'] ?? ROLE_HOME.CUSTOMER;
     return (
       <div className="flex min-h-screen items-center justify-center bg-canvas p-4">

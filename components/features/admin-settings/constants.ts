@@ -5,7 +5,8 @@ export type MoneyKey =
   | 'maximumSingleTransactionCents'
   | 'minimumBalanceCents'
   | 'transferFeeCents'
-  | 'staffApprovalLimitCents';
+  | 'staffApprovalLimitCents'
+  | 'twoFactorTransferThresholdCents';
 
 export type RuleKey = BankSettingsDTO['rules'][number]['key'];
 
@@ -40,6 +41,11 @@ export const moneyFields: MoneyFieldMeta[] = [
     key: 'staffApprovalLimitCents',
     label: 'Staff approval limit',
     helper: 'The largest deposit or withdrawal staff can approve.'
+  },
+  {
+    key: 'twoFactorTransferThresholdCents',
+    label: 'Two-factor transfer threshold',
+    helper: 'Transfers above this amount ask for a code emailed to the customer.'
   }
 ];
 
@@ -64,6 +70,7 @@ export const changeLabels: Record<string, string> = {
   minimumBalanceCents: 'Minimum account balance',
   transferFeeCents: 'Transfer fee',
   staffApprovalLimitCents: 'Staff approval limit',
+  twoFactorTransferThresholdCents: 'Two-factor transfer threshold',
   requirePin: 'Require transaction PIN',
   requireTwoFactor: 'Two-factor confirmation',
   sessionTimeoutMinutes: 'Session timeout',

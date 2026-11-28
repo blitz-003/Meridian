@@ -53,7 +53,11 @@ PostgreSQL schema and model design are documented in `database_design.md`. Core 
 
 ## Environment variables
 
-See `.env.example` and `infrastructure_tech_stack.md`. Required variables: `DATABASE_URL` (Supabase transaction pooler on port `6543`), `DIRECT_URL` (Supabase session pooler on port `5432`), `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `NEXT_PUBLIC_APP_URL`. Optional: `LOG_LEVEL`, `RATE_LIMIT_REDIS_URL`. Supabase anon/service-role keys are not used.
+See `.env.example` and `infrastructure_tech_stack.md`. Required variables: `DATABASE_URL` (Supabase transaction pooler on port `6543`), `DIRECT_URL` (Supabase session pooler on port `5432`), `NEXTAUTH_URL`, `NEXTAUTH_SECRET`, `NEXT_PUBLIC_APP_URL`. Optional: `LOG_LEVEL`, `RATE_LIMIT_REDIS_URL`. Email delivery uses generic SMTP: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `EMAIL_FROM` to enable it. Supabase anon/service-role keys are not used.
+
+## Email notifications and 2FA step-up
+
+When SMTP is configured, in-app notifications are mirrored by email for money received, completed transfers, approved deposits, rejected withdrawals, loan decisions and suspicious flags. Signed-in dashboards include a notification bell with unread counts and mark-as-read controls, plus a persisted light/dark theme toggle. Codes are never logged; when SMTP is not configured, delivery is skipped and, outside production, the challenge response includes `previewCode` for local development. Sensitive actions (settings changes, PIN change, transaction reversals, loan decisions and account freeze/limit changes) and transfers above `twoFactorTransferThresholdCents` require an emailed 6-digit code: request it via `POST /api/two-factor/challenge` and pass `{ challengeId, code }` as `twoFactor` with the protected request. Codes expire after 5 minutes and allow 5 attempts.
 
 ## Local setup
 

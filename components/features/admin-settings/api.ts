@@ -1,6 +1,6 @@
 'use client';
 
-import { useGetSettingsQuery, useUpdateSettingsMutation } from '@/src/features/settings/api';
+import { useGetSettingsQuery, useUpdateSettingsMutation, type UpdateSettingsInput } from '@/src/features/settings/api';
 import type { BankSettingsDTO } from '@/src/lib/types';
 
 type QueryState<T> = {
@@ -37,7 +37,7 @@ export function useBankSettings() {
 
 export function useUpdateBankSettings() {
   const [trigger, state] = useUpdateSettingsMutation() as unknown as [
-    (payload: Partial<BankSettingsDTO>) => MutationResult,
+    (payload: UpdateSettingsInput) => MutationResult,
     MutationState
   ];
   return { trigger, ...state };

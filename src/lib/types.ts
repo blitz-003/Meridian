@@ -164,6 +164,7 @@ export interface NotificationDTO {
   body: string;
   createdAt: string;
   readAt: string | null;
+  eventKey?: string | null;
 }
 
 export interface AuditLogDTO {
@@ -173,6 +174,42 @@ export interface AuditLogDTO {
   entityType: string;
   entityId: string;
   createdAt: string;
+}
+
+export type TwoFactorAction =
+  | 'SETTINGS_UPDATE'
+  | 'PIN_CHANGE'
+  | 'TRANSACTION_REVERSAL'
+  | 'LOAN_DECISION'
+  | 'ACCOUNT_FREEZE'
+  | 'ACCOUNT_LIMITS'
+  | 'TRANSFER';
+
+export interface TwoFactorFieldDTO {
+  challengeId: string;
+  code: string;
+}
+
+export interface TwoFactorChallengeRequestDTO {
+  action: TwoFactorAction | string;
+  payload?: unknown;
+}
+
+export interface TwoFactorChallengeResponseDTO {
+  required: boolean;
+  challengeId?: string;
+  previewCode?: string;
+}
+
+export interface TwoFactorVerifyRequestDTO extends TwoFactorFieldDTO {
+  action: TwoFactorAction | string;
+  payload?: unknown;
+}
+
+export interface FlagCounts {
+  total: number;
+  monthStart: string;
+  byReason: Record<FlagReason, number>;
 }
 
 export interface BankSettingsDTO {
@@ -185,6 +222,8 @@ export interface BankSettingsDTO {
   requireTwoFactor: boolean;
   sessionTimeoutMinutes: number;
   failedLoginLockCount: number;
+  twoFactorTransferThresholdCents: number;
+  flagCounts?: FlagCounts;
   rules: Array<{
     key: 'LARGE_TRANSACTION' | 'RAPID_TRANSFERS' | 'NEW_RECIPIENT' | 'FAILED_PIN';
     enabled: boolean;

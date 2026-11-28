@@ -2,6 +2,7 @@
 import { handleApiError, parseJson } from '@/server/api/errors';
 import { requireRole } from '@/server/auth/guards';
 import { getBankSettings, patchBankSettings, settingsPatchSchema } from '@/server/domain/settings';
+import { requireStepUp, twoFactorSchema } from '@/server/domain/twoFactor';
 
 export async function GET() {
   try {
@@ -15,8 +16,10 @@ export async function GET() {
 export async function PATCH(request: Request) {
   try {
     const user = await requireRole('ADMIN');
-    const body = await parseJson(request, settingsPatchSchema);
-    return NextResponse.json(await patchBankSettings(user, body));
+    const body = await parseJson(request, settingsPatchSchema.extend({ twoFactor: twoFactorSchema.optional() }));
+    const { twoFactor, ...patch } = body;
+    await requireStepUp(user, 'SETTINGS_UPDATE', patch, twoFactor);
+    return NextResponse.json(await patchBankSettings(user, patch));
   } catch (error) {
     return handleApiError(error);
   }

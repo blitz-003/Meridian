@@ -1,7 +1,9 @@
 import { api } from '@/src/features/api';
 import type { BankSettingsDTO } from '@/src/lib/types';
 
-export type UpdateSettingsInput = Partial<BankSettingsDTO>;
+export type UpdateSettingsInput = Partial<BankSettingsDTO> & {
+  twoFactor?: { challengeId: string; code: string };
+};
 
 export const settingsApi = api.injectEndpoints({
   endpoints: (builder) => ({

@@ -5,24 +5,29 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        bg: '#1e232c',
+        bg: 'var(--bg)',
         blue: {
-          DEFAULT: '#1c69d4',
-          hover: '#2a7ae8',
-          dark: '#154f9f',
-          tint: '#e8f0fc',
-          light: '#6aa5ee'
+          DEFAULT: 'var(--blue)',
+          hover: 'var(--blue-h)',
+          dark: 'var(--blue-d)',
+          d: 'var(--blue-d)',
+          tint: 'var(--blue-t)',
+          t: 'var(--blue-t)',
+          light: 'var(--blue-l)'
         },
         ink: {
-          DEFAULT: '#4a5362',
-          soft: '#5a6475',
-          muted: '#6f7a8b',
-          dark: '#b4bcc8'
+          DEFAULT: 'var(--ink)',
+          soft: 'var(--ink-soft)',
+          muted: 'var(--muted)',
+          dark: 'var(--muted-d)'
         },
-        line: '#e1e5eb',
-        canvas: '#f4f6f9',
-        surface: '#ffffff',
-        orange: '#f28c28'
+        line: {
+          DEFAULT: 'var(--line)',
+          strong: 'var(--line-strong)'
+        },
+        canvas: 'var(--canvas)',
+        surface: 'var(--surface)',
+        orange: 'var(--orange)'
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif']

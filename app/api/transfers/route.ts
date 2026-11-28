@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { handleApiError, parseJson } from '@/server/api/errors';
 import { requireRole } from '@/server/auth/guards';
 import { createTransfer } from '@/server/domain/transactions';
+import { requireStepUp, twoFactorSchema } from '@/server/domain/twoFactor';
 
 const schema = z.object({
   fromAccountId: z.string().min(1),
@@ -11,13 +12,15 @@ const schema = z.object({
   recipientAccountNumber: z.string().nullable().optional(),
   amountCents: z.number().int().positive(),
   description: z.string().min(1),
-  pin: z.string().min(4).max(8)
+  pin: z.string().min(4).max(8),
+  twoFactor: twoFactorSchema.optional()
 });
 
 export async function POST(request: Request) {
   try {
     const user = await requireRole('CUSTOMER');
-    const body = await parseJson(request, schema);
+    const { twoFactor, ...body } = await parseJson(request, schema);
+    await requireStepUp(user, 'TRANSFER', { amountCents: body.amountCents }, twoFactor);
     const idempotencyKey = request.headers.get('idempotency-key');
     const result = await createTransfer({ user, ...body, idempotencyKey });
     return NextResponse.json(result, { status: 201 });

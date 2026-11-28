@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useGetCustomersQuery } from '@/src/features/customers/api';
+import { useGetCustomerStatsQuery } from '@/src/features/stats/api';
 import { formatMoney } from '@/src/lib/money';
 import { formatDate } from '@/src/lib/dates';
 import { ACCOUNT_TYPE_LABEL } from '@/src/lib/constants';
@@ -94,10 +95,7 @@ export function AdminCustomers() {
   );
 
   const { data, isLoading, isError, refetch, isFetching } = useGetCustomersQuery(queryArgs as never);
-  const { data: totalData } = useGetCustomersQuery({ pageSize: 1 } as never);
-  const { data: reviewData } = useGetCustomersQuery({ verification: 'PENDING', pageSize: 1 } as never);
-  const { data: activeData } = useGetCustomersQuery({ status: 'ACTIVE', pageSize: 1 } as never);
-  const { data: blockedData } = useGetCustomersQuery({ status: 'BLOCKED', pageSize: 1 } as never);
+  const { data: stats } = useGetCustomerStatsQuery();
 
   const customers = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -106,8 +104,7 @@ export function AdminCustomers() {
 
   const resetAndRefresh = useCallback(() => {
     router.replace(pathname, { scroll: false });
-    refetch();
-  }, [pathname, router, refetch]);
+  }, [pathname, router]);
 
   const changeStatus = (value: string) => {
     const nextFilter: CustomerQuickFilter = CUSTOMER_QUICK_FILTERS.includes(value as CustomerQuickFilter)
@@ -140,10 +137,10 @@ export function AdminCustomers() {
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Reveal index={0}><StatCard label="Total customers" value={(totalData?.total ?? 0).toLocaleString()} /></Reveal>
-        <Reveal index={1}><StatCard label="Under review" value={(reviewData?.total ?? 0).toLocaleString()} /></Reveal>
-        <Reveal index={2}><StatCard label="Active" value={(activeData?.total ?? 0).toLocaleString()} /></Reveal>
-        <Reveal index={3}><StatCard label="Blocked" value={(blockedData?.total ?? 0).toLocaleString()} /></Reveal>
+        <Reveal index={0}><StatCard label="Total customers" value={(stats?.total ?? 0).toLocaleString()} /></Reveal>
+        <Reveal index={1}><StatCard label="Under review" value={(stats?.underReview ?? 0).toLocaleString()} /></Reveal>
+        <Reveal index={2}><StatCard label="Active" value={(stats?.active ?? 0).toLocaleString()} /></Reveal>
+        <Reveal index={3}><StatCard label="Blocked" value={(stats?.blocked ?? 0).toLocaleString()} /></Reveal>
       </div>
 
       <Reveal index={4}>
@@ -242,7 +239,7 @@ export function AdminCustomers() {
       </Reveal>
 
       <AddCustomerDialog open={addOpen} onClose={() => setAddOpen(false)} onAdded={resetAndRefresh} />
-      <CustomerDrawer customerId={selectedId} onClose={() => setSelectedId(null)} onChanged={() => refetch()} />
+      <CustomerDrawer customerId={selectedId} onClose={() => setSelectedId(null)} />
     </div>
   );
 }

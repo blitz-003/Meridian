@@ -8,6 +8,8 @@ import { useAppDispatch, useAppSelector } from '@/src/app/hooks';
 import { setSidebarOpen } from '@/src/features/ui/uiSlice';
 import { cn } from '@/src/lib/utils';
 import { ToastHost } from '@/components/ui/ToastHost';
+import { NotificationBell } from './NotificationBell';
+import { ThemeToggle } from './ThemeToggle';
 
 export interface ShellLink {
   label: string;
@@ -146,12 +148,11 @@ export function DashboardShell({ links, current, pageLinks = [], pageLinksLabel,
   const dispatch = useAppDispatch();
   const router = useRouter();
   const { data: session } = useSession();
-  const authUser = useAppSelector((state) => state.auth.user);
   const sidebarOpen = useAppSelector((state) => state.ui.sidebarOpen);
   const [panelMounted, setPanelMounted] = useState(false);
 
-  const name = authUser?.name ?? session?.user?.name ?? 'Meridian user';
-  const rawRole = authUser?.role ?? (session?.user as unknown as { role?: string } | undefined)?.role ?? 'CUSTOMER';
+  const name = session?.user?.name ?? 'Meridian user';
+  const rawRole = (session?.user as unknown as { role?: string } | undefined)?.role ?? 'CUSTOMER';
   const role = roleLabels[rawRole] ?? rawRole;
 
   const closeSidebar = useCallback(() => dispatch(setSidebarOpen(false)), [dispatch]);
@@ -255,7 +256,11 @@ export function DashboardShell({ links, current, pageLinks = [], pageLinksLabel,
                   {pageLinks.map(renderNavLink)}
                 </nav>
               ) : null}
-              {action ? <div className="ml-auto shrink-0">{action}</div> : null}
+              <div className="ml-auto flex items-center gap-2">
+                <ThemeToggle />
+                <NotificationBell />
+                {action ? <div className="shrink-0">{action}</div> : null}
+              </div>
             </div>
           </div>
           <main className="mx-auto w-full max-w-[1160px] p-4">{children}</main>

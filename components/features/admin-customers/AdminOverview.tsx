@@ -308,7 +308,7 @@ export function AdminOverview() {
           ) : (
             <div className="divide-y divide-line">
               {attention.map((item) => (
-                <Link key={item.label} href={item.href} className="flex items-center justify-between gap-4 py-4 transition-colors hover:bg-blue-tint/40">
+                <Link key={item.label} href={item.href} className="flex items-center justify-between gap-4 py-4 transition-colors hover:bg-blue-tint">
                   <span className="flex items-baseline gap-3">
                     <span className="text-[22px] font-bold tabular">{item.count}</span>
                     <span className="text-sm text-ink-soft">{item.label}</span>

@@ -89,7 +89,6 @@ export function StaffCustomersTab() {
     try {
       await verifyCustomer({ id: customer.id, ...checks }).unwrap();
       dispatch(showToast('Customer information verified'));
-      refetch();
     } catch {
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }

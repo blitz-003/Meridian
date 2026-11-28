@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { useAppDispatch } from '@/src/app/hooks';
 import { showToast } from '@/src/features/ui/uiSlice';
+import { useRequestTwoFactorChallengeMutation } from '@/src/features/two-factor/api';
+import { TwoFactorDialog } from '@/components/features/two-factor/TwoFactorDialog';
 import { formatDate } from '@/src/lib/dates';
 import { formatAccountNumber, formatMoney } from '@/src/lib/money';
 import { TRANSACTION_TYPE_LABEL } from '@/src/lib/constants';
@@ -35,6 +37,12 @@ export default function FlagDrawer({ flagId, fallback, allFlags, accounts, onClo
   const reverseTransaction = useReverseTransactionMutationAction();
   const [confirm, setConfirm] = useState<FlagAction | null>(null);
   const [working, setWorking] = useState(false);
+  const [requestChallenge] = useRequestTwoFactorChallengeMutation();
+  const [twoFactorOpen, setTwoFactorOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<FlagAction | null>(null);
+  const [challengeId, setChallengeId] = useState('');
+  const [previewCode, setPreviewCode] = useState('');
+  const [twoFactorError, setTwoFactorError] = useState('');
 
   const flag = (detail ?? fallback) as FlagDTO | null;
   const open = Boolean(flagId && flag);
@@ -47,33 +55,84 @@ export default function FlagDrawer({ flagId, fallback, allFlags, accounts, onClo
       .slice(0, 3)
       .map((item) => item.transaction);
 
+  const performAction = async (action: FlagAction, twoFactor?: { challengeId: string; code: string }) => {
+    if (!flag) return;
+    if (action === 'clear') {
+      await clearFlag.trigger({ id: flag.id }).unwrap();
+    } else if (action === 'reverse') {
+      await reverseTransaction.trigger({ id: flag.id, transactionId: flag.transactionId, twoFactor }).unwrap();
+    } else {
+      const accountId = flag.transaction.fromAccountId ?? flag.transaction.toAccountId;
+      if (!accountId) throw new Error('Account unavailable');
+      const account = accounts.find((item) => item.id === accountId);
+      const response = await fetch(`/api/accounts/${accountId}/limits`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dailyLimitCents: account?.dailyLimitCents ?? 0,
+          perTransferLimitCents: account?.perTransferLimitCents ?? 0,
+          frozen: true,
+          twoFactor
+        })
+      });
+      if (!response.ok) throw new Error('Freeze failed');
+    }
+    onAction(flag, action);
+    setConfirm(null);
+    setTwoFactorOpen(false);
+    setPendingAction(null);
+    setTwoFactorError('');
+    onClose();
+  };
+
   const confirmAction = async () => {
     if (!flag || !confirm) return;
     setWorking(true);
     try {
       if (confirm === 'clear') {
-        await clearFlag.trigger({ id: flag.id }).unwrap();
-      } else if (confirm === 'reverse') {
-        await reverseTransaction.trigger({ id: flag.id, transactionId: flag.transactionId }).unwrap();
-      } else {
-        const accountId = flag.transaction.fromAccountId ?? flag.transaction.toAccountId;
-        if (!accountId) throw new Error('Account unavailable');
-        const account = accounts.find((item) => item.id === accountId);
-        const response = await fetch(`/api/accounts/${accountId}/limits`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        await performAction('clear');
+        return;
+      }
+      const accountId = flag.transaction.fromAccountId ?? flag.transaction.toAccountId;
+      if (confirm === 'freeze' && !accountId) throw new Error('Account unavailable');
+      const account = accounts.find((item) => item.id === accountId);
+      const payload = confirm === 'reverse'
+        ? { transactionId: flag.transactionId }
+        : {
+            accountId,
             dailyLimitCents: account?.dailyLimitCents ?? 0,
             perTransferLimitCents: account?.perTransferLimitCents ?? 0,
             frozen: true
-          })
-        });
-        if (!response.ok) throw new Error('Freeze failed');
+          };
+      const challenge = await requestChallenge({
+        action: confirm === 'reverse' ? 'TRANSACTION_REVERSAL' : 'ACCOUNT_LIMITS',
+        payload
+      }).unwrap();
+      if (!challenge.required) {
+        await performAction(confirm);
+        return;
       }
-      onAction(flag, confirm);
+      setChallengeId(challenge.challengeId ?? '');
+      setPreviewCode(challenge.previewCode ?? '');
+      setTwoFactorError('');
+      setPendingAction(confirm);
       setConfirm(null);
-      onClose();
+      setTwoFactorOpen(true);
     } catch {
+      dispatch(showToast('Could not start verification. Nothing was changed.', 'error'));
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const confirmTwoFactor = async (code: string) => {
+    if (!pendingAction || !challengeId) return;
+    setWorking(true);
+    try {
+      await performAction(pendingAction, { challengeId, code });
+    } catch (error) {
+      const detail = error as { data?: { error?: { message?: string } } };
+      setTwoFactorError(detail?.data?.error?.message ?? '');
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     } finally {
       setWorking(false);
@@ -213,6 +272,21 @@ export default function FlagDrawer({ flagId, fallback, allFlags, accounts, onClo
           </div>
         </div>
       </Modal>
+
+      <TwoFactorDialog
+        open={twoFactorOpen}
+        busy={working}
+        previewCode={previewCode}
+        error={twoFactorError}
+        title="Verify high-risk action"
+        description="Enter the 6-digit code emailed to you before continuing."
+        onClose={() => {
+          setTwoFactorOpen(false);
+          setPendingAction(null);
+          setTwoFactorError('');
+        }}
+        onConfirm={confirmTwoFactor}
+      />
     </>
   );
 }

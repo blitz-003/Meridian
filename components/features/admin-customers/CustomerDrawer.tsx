@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useAppDispatch } from '@/src/app/hooks';
 import { showToast } from '@/src/features/ui/uiSlice';
+import { useRequestTwoFactorChallengeMutation } from '@/src/features/two-factor/api';
+import { TwoFactorDialog } from '@/components/features/two-factor/TwoFactorDialog';
 import {
   useGetCustomerQuery,
   useUpdateCustomerStatusMutation
@@ -72,12 +74,10 @@ type AccountEdit = { frozen: boolean; daily: string; per: string; error?: string
 
 export function CustomerDrawer({
   customerId,
-  onClose,
-  onChanged
+  onClose
 }: {
   customerId: string | null;
   onClose: () => void;
-  onChanged: () => void;
 }) {
   const dispatch = useAppDispatch();
   const { data, isLoading, isError, refetch } = useGetCustomerQuery(customerId ?? '', { skip: !customerId });
@@ -92,6 +92,19 @@ export function CustomerDrawer({
   const [newAccountType, setNewAccountType] = useState('SAVINGS');
   const [newNote, setNewNote] = useState('');
   const [visibleTransactions, setVisibleTransactions] = useState(8);
+  const [requestChallenge] = useRequestTwoFactorChallengeMutation();
+  const [twoFactorOpen, setTwoFactorOpen] = useState(false);
+  const [pendingLimitUpdate, setPendingLimitUpdate] = useState<{
+    id: string;
+    dailyLimitCents: number;
+    perTransferLimitCents: number;
+    frozen: boolean;
+    message: string;
+    nextFrozen?: boolean;
+  } | null>(null);
+  const [challengeId, setChallengeId] = useState('');
+  const [previewCode, setPreviewCode] = useState('');
+  const [twoFactorError, setTwoFactorError] = useState('');
 
   useEffect(() => {
     setTab('OVERVIEW');
@@ -126,11 +139,74 @@ export function CustomerDrawer({
       await updateStatus({ id: data.id, status: ACTION_COPY[pendingAction].status }).unwrap();
       dispatch(showToast(ACTION_COPY[pendingAction].toast));
       setPendingAction(null);
-      refetch();
-      onChanged();
     } catch {
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }
+  };
+
+  const applyLimitUpdate = async (
+    update: NonNullable<typeof pendingLimitUpdate>,
+    twoFactor?: { challengeId: string; code: string }
+  ) => {
+    try {
+      await updateAccountLimits({
+        id: update.id,
+        dailyLimitCents: update.dailyLimitCents,
+        perTransferLimitCents: update.perTransferLimitCents,
+        frozen: update.frozen,
+        twoFactor
+      }).unwrap();
+      if (update.nextFrozen !== undefined) {
+        setAccountEdits((current) => ({
+          ...current,
+          [update.id]: { ...current[update.id], frozen: update.nextFrozen as boolean }
+        }));
+        setFreezeTarget(null);
+      } else {
+        setAccountEdits((current) => ({
+          ...current,
+          [update.id]: { ...current[update.id], error: undefined }
+        }));
+      }
+      setTwoFactorOpen(false);
+      setPendingLimitUpdate(null);
+      setTwoFactorError('');
+      dispatch(showToast(update.message));
+    } catch (error) {
+      const detail = error as { data?: { error?: { message?: string } } };
+      setTwoFactorError(detail?.data?.error?.message ?? '');
+      dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
+    }
+  };
+
+  const startLimitUpdate = async (update: NonNullable<typeof pendingLimitUpdate>) => {
+    try {
+      const challenge = await requestChallenge({
+        action: 'ACCOUNT_LIMITS',
+        payload: {
+          accountId: update.id,
+          dailyLimitCents: update.dailyLimitCents,
+          perTransferLimitCents: update.perTransferLimitCents,
+          frozen: update.frozen
+        }
+      }).unwrap();
+      if (!challenge.required) {
+        await applyLimitUpdate(update);
+        return;
+      }
+      setChallengeId(challenge.challengeId ?? '');
+      setPreviewCode(challenge.previewCode ?? '');
+      setTwoFactorError('');
+      setPendingLimitUpdate(update);
+      setTwoFactorOpen(true);
+    } catch {
+      dispatch(showToast('Could not start verification. Nothing was changed.', 'error'));
+    }
+  };
+
+  const confirmLimitTwoFactor = async (code: string) => {
+    if (!pendingLimitUpdate || !challengeId) return;
+    await applyLimitUpdate(pendingLimitUpdate, { challengeId, code });
   };
 
   const confirmFreeze = async () => {
@@ -140,24 +216,14 @@ export function CustomerDrawer({
     const account = accounts.find((item) => item.id === freezeTarget);
     if (!account) return;
     const nextFrozen = !edit.frozen;
-    try {
-      await updateAccountLimits({
-        id: freezeTarget,
-        dailyLimitCents: account.dailyLimitCents,
-        perTransferLimitCents: account.perTransferLimitCents,
-        frozen: nextFrozen
-      }).unwrap();
-      setAccountEdits((current) => ({
-        ...current,
-        [freezeTarget]: { ...current[freezeTarget], frozen: nextFrozen }
-      }));
-      dispatch(showToast(nextFrozen ? 'Account frozen' : 'Account unfrozen'));
-      setFreezeTarget(null);
-      refetch();
-      onChanged();
-    } catch {
-      dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
-    }
+    await startLimitUpdate({
+      id: freezeTarget,
+      dailyLimitCents: account.dailyLimitCents,
+      perTransferLimitCents: account.perTransferLimitCents,
+      frozen: nextFrozen,
+      nextFrozen,
+      message: nextFrozen ? 'Account frozen' : 'Account unfrozen'
+    });
   };
 
   const saveLimits = async (account: (typeof accounts)[number]) => {
@@ -175,23 +241,13 @@ export function CustomerDrawer({
       }));
       return;
     }
-    try {
-      await updateAccountLimits({
-        id: account.id,
-        dailyLimitCents: daily,
-        perTransferLimitCents: per,
-        frozen: account.status === 'FROZEN' || edit.frozen
-      }).unwrap();
-      setAccountEdits((current) => ({
-        ...current,
-        [account.id]: { ...current[account.id], frozen: account.status === 'FROZEN' || edit.frozen, error: undefined }
-      }));
-      dispatch(showToast('Limits saved'));
-      refetch();
-      onChanged();
-    } catch {
-      dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
-    }
+    await startLimitUpdate({
+      id: account.id,
+      dailyLimitCents: daily,
+      perTransferLimitCents: per,
+      frozen: account.status === 'FROZEN' || edit.frozen,
+      message: 'Limits saved'
+    });
   };
 
   const createAccount = async () => {
@@ -214,8 +270,6 @@ export function CustomerDrawer({
       setCreateOpen(false);
       setNewNote('');
       dispatch(showToast('Account created'));
-      refetch();
-      onChanged();
     } catch {
       dispatch(showToast('Something went wrong. Nothing was changed.', 'error'));
     }
@@ -418,6 +472,21 @@ export function CustomerDrawer({
           </button>
         </div>
       </Modal>
+
+      <TwoFactorDialog
+        open={twoFactorOpen}
+        busy={updatingLimits}
+        previewCode={previewCode}
+        error={twoFactorError}
+        title="Verify account change"
+        description="Enter the 6-digit code emailed to you before changing this account."
+        onClose={() => {
+          setTwoFactorOpen(false);
+          setPendingLimitUpdate(null);
+          setTwoFactorError('');
+        }}
+        onConfirm={confirmLimitTwoFactor}
+      />
     </Drawer>
   );
 }

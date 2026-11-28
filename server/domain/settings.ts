@@ -1,6 +1,7 @@
 ﻿import { z } from 'zod';
 import { prisma } from '@/server/data/prisma';
 import { apiError } from '@/server/api/errors';
+import { getFlagCounts } from './fraud';
 import type { AuditLogDTO, BankSettingsDTO, UserDTO } from '@/src/lib/types';
 
 export const settingsPatchSchema = z.object({
@@ -13,6 +14,7 @@ export const settingsPatchSchema = z.object({
   requireTwoFactor: z.boolean().optional(),
   sessionTimeoutMinutes: z.number().int().positive().optional(),
   failedLoginLockCount: z.number().int().positive().optional(),
+  twoFactorTransferThresholdCents: z.number().int().nonnegative().optional(),
   rules: z.array(z.object({
     key: z.enum(['LARGE_TRANSACTION', 'RAPID_TRANSFERS', 'NEW_RECIPIENT', 'FAILED_PIN']),
     enabled: z.boolean(),
@@ -70,8 +72,9 @@ export async function getBankSettings(): Promise<BankSettingsDTO> {
         requireTwoFactor: false,
         sessionTimeoutMinutes: 30,
         failedLoginLockCount: 5,
+        twoFactorTransferThresholdCents: 10000000,
         rulesJson: defaultRules as any
-      }
+      } as any
     });
   }
   const logs = await prisma.auditLog.findMany({ where: { entityType: 'BankSettings' }, include: { actor: true }, orderBy: { createdAt: 'desc' }, take: 20 });
@@ -85,6 +88,8 @@ export async function getBankSettings(): Promise<BankSettingsDTO> {
     requireTwoFactor: Boolean(settings.requireTwoFactor),
     sessionTimeoutMinutes: Number(settings.sessionTimeoutMinutes ?? 30),
     failedLoginLockCount: Number(settings.failedLoginLockCount ?? 5),
+    twoFactorTransferThresholdCents: Number((settings as any).twoFactorTransferThresholdCents ?? 10000000),
+    flagCounts: await getFlagCounts(),
     rules: normalizeRules(settings.rulesJson),
     lastChangedBy: String(logs[0]?.actor?.name ?? logs[0]?.actorId ?? 'System'),
     lastChangedAt: (settings.updatedAt instanceof Date ? settings.updatedAt.toISOString() : new Date(settings.updatedAt ?? Date.now()).toISOString()),
@@ -103,7 +108,7 @@ export async function patchBankSettings(viewer: UserDTO, patch: z.infer<typeof s
   }
 
   const changes: Record<string, { before: unknown; after: unknown }> = {};
-  for (const key of ['dailyTransferLimitCents', 'maximumSingleTransactionCents', 'minimumBalanceCents', 'transferFeeCents', 'staffApprovalLimitCents', 'requirePin', 'requireTwoFactor', 'sessionTimeoutMinutes', 'failedLoginLockCount'] as const) {
+  for (const key of ['dailyTransferLimitCents', 'maximumSingleTransactionCents', 'minimumBalanceCents', 'transferFeeCents', 'staffApprovalLimitCents', 'requirePin', 'requireTwoFactor', 'sessionTimeoutMinutes', 'failedLoginLockCount', 'twoFactorTransferThresholdCents'] as const) {
     if ((patch as any)[key] !== undefined && (current as any)[key] !== (next as any)[key]) {
       changes[key] = { before: (current as any)[key], after: (next as any)[key] };
     }
@@ -125,9 +130,13 @@ export async function patchBankSettings(viewer: UserDTO, patch: z.infer<typeof s
       requireTwoFactor: next.requireTwoFactor,
       sessionTimeoutMinutes: next.sessionTimeoutMinutes,
       failedLoginLockCount: next.failedLoginLockCount,
+      twoFactorTransferThresholdCents: next.twoFactorTransferThresholdCents,
       rulesJson: next.rules as any
     };
     const saved = existing ? await tx.bankSettings.update({ where: { id: existing.id }, data }) : await tx.bankSettings.create({ data });
+    if (patch.minimumBalanceCents !== undefined) {
+      await tx.bankAccount.updateMany({ data: { minimumBalanceCents: next.minimumBalanceCents } });
+    }
     await tx.auditLog.create({ data: { actorId: viewer.id, action: 'BANK_SETTINGS_UPDATED', entityType: 'BankSettings', entityId: saved.id, beforeJson: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.before])) as any, afterJson: Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.after])) as any } });
   });
 

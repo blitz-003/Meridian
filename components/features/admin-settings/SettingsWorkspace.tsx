@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/src/app/hooks';
 import { showToast } from '@/src/features/ui/uiSlice';
+import type { UpdateSettingsInput } from '@/src/features/settings/api';
+import { useRequestTwoFactorChallengeMutation } from '@/src/features/two-factor/api';
+import { TwoFactorDialog } from '@/components/features/two-factor/TwoFactorDialog';
 import { formatDate } from '@/src/lib/dates';
 import { formatMoney, parseMoneyToCents } from '@/src/lib/money';
 import type { AuditLogDTO, BankSettingsDTO } from '@/src/lib/types';
@@ -34,7 +37,8 @@ const emptyMoneyText = (): MoneyText => ({
   maximumSingleTransactionCents: '0.00',
   minimumBalanceCents: '0.00',
   transferFeeCents: '0.00',
-  staffApprovalLimitCents: '0.00'
+  staffApprovalLimitCents: '0.00',
+  twoFactorTransferThresholdCents: '0.00'
 });
 
 const emptyRuleText = (): RuleText => ({
@@ -58,7 +62,8 @@ function toMoneyText(value: BankSettingsDTO): MoneyText {
     maximumSingleTransactionCents: (value.maximumSingleTransactionCents / 100).toFixed(2),
     minimumBalanceCents: (value.minimumBalanceCents / 100).toFixed(2),
     transferFeeCents: (value.transferFeeCents / 100).toFixed(2),
-    staffApprovalLimitCents: (value.staffApprovalLimitCents / 100).toFixed(2)
+    staffApprovalLimitCents: (value.staffApprovalLimitCents / 100).toFixed(2),
+    twoFactorTransferThresholdCents: ((value.twoFactorTransferThresholdCents ?? 0) / 100).toFixed(2)
   };
 }
 
@@ -79,6 +84,7 @@ function editableSnapshot(value: BankSettingsDTO) {
     minimumBalanceCents: value.minimumBalanceCents,
     transferFeeCents: value.transferFeeCents,
     staffApprovalLimitCents: value.staffApprovalLimitCents,
+    twoFactorTransferThresholdCents: value.twoFactorTransferThresholdCents ?? 0,
     requirePin: value.requirePin,
     requireTwoFactor: value.requireTwoFactor,
     sessionTimeoutMinutes: value.sessionTimeoutMinutes,
@@ -182,6 +188,12 @@ export default function SettingsWorkspace() {
   const [ruleText, setRuleText] = useState<RuleText>(() => (settings ? toRuleText(settings) : emptyRuleText()));
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [showAllLog, setShowAllLog] = useState(false);
+  const [twoFactorOpen, setTwoFactorOpen] = useState(false);
+  const [pendingPatch, setPendingPatch] = useState<UpdateSettingsInput | null>(null);
+  const [challengeId, setChallengeId] = useState('');
+  const [previewCode, setPreviewCode] = useState('');
+  const [twoFactorError, setTwoFactorError] = useState('');
+  const [requestChallenge] = useRequestTwoFactorChallengeMutation();
 
   useEffect(() => {
     if (!settings) return;
@@ -276,33 +288,21 @@ export default function SettingsWorkspace() {
     setRuleText(toRuleText(next));
   };
 
-  const confirmSave = async () => {
-    if (!draft) return;
+  const persistSettings = async (patch: UpdateSettingsInput) => {
+    const base = draft ?? saved;
+    if (!base) return;
     try {
-      const patch: Partial<BankSettingsDTO> = {
-        dailyTransferLimitCents: draft.dailyTransferLimitCents,
-        maximumSingleTransactionCents: draft.maximumSingleTransactionCents,
-        minimumBalanceCents: draft.minimumBalanceCents,
-        transferFeeCents: draft.transferFeeCents,
-        staffApprovalLimitCents: draft.staffApprovalLimitCents,
-        requirePin: draft.requirePin,
-        requireTwoFactor: draft.requireTwoFactor,
-        sessionTimeoutMinutes: draft.sessionTimeoutMinutes,
-        failedLoginLockCount: draft.failedLoginLockCount,
-        rules: draft.rules.map((rule) => ({ ...rule })),
-        lastChangedBy: user?.name ?? 'Administrator',
-        lastChangedAt: new Date().toISOString()
-      };
-      const response = await update.trigger(patch).unwrap();
+      const { twoFactor, ...settingsPatch } = patch;
+      const response = await update.trigger({ ...settingsPatch, twoFactor }).unwrap();
       const updated = unwrapSettings(response);
-      const merged = updated
+      const merged: BankSettingsDTO = updated
         ? {
-            ...draft,
+            ...base,
             ...updated,
-            rules: updated.rules?.length ? updated.rules.map((rule) => ({ ...rule })) : draft.rules,
-            activityLog: updated.activityLog ?? draft.activityLog
+            rules: updated.rules?.length ? updated.rules.map((rule) => ({ ...rule })) : base.rules,
+            activityLog: updated.activityLog ?? base.activityLog
           }
-        : draft;
+        : base;
       const previousIds = new Set((saved?.activityLog ?? []).map((entry) => entry.id));
       const hasNewEntries = merged.activityLog.some((entry) => !previousIds.has(entry.id));
       const timestamp = new Date().toISOString();
@@ -322,11 +322,54 @@ export default function SettingsWorkspace() {
       setMoneyText(toMoneyText(next));
       setRuleText(toRuleText(next));
       setConfirmOpen(false);
+      setTwoFactorOpen(false);
+      setPendingPatch(null);
+      setTwoFactorError('');
       dispatch(showToast('Settings saved'));
       void refetch?.();
-    } catch {
+    } catch (error) {
+      const detail = error as { data?: { error?: { message?: string } } };
+      setTwoFactorError(detail?.data?.error?.message ?? '');
       dispatch(showToast('Something went wrong. Nothing was saved.', 'error'));
     }
+  };
+
+  const confirmSave = async () => {
+    if (!draft) return;
+    const patch: UpdateSettingsInput = {
+      dailyTransferLimitCents: draft.dailyTransferLimitCents,
+      maximumSingleTransactionCents: draft.maximumSingleTransactionCents,
+      minimumBalanceCents: draft.minimumBalanceCents,
+      transferFeeCents: draft.transferFeeCents,
+      staffApprovalLimitCents: draft.staffApprovalLimitCents,
+      twoFactorTransferThresholdCents: draft.twoFactorTransferThresholdCents,
+      requirePin: draft.requirePin,
+      requireTwoFactor: draft.requireTwoFactor,
+      sessionTimeoutMinutes: draft.sessionTimeoutMinutes,
+      failedLoginLockCount: draft.failedLoginLockCount,
+      rules: draft.rules.map((rule) => ({ ...rule })),
+      lastChangedBy: user?.name ?? 'Administrator',
+      lastChangedAt: new Date().toISOString()
+    };
+    try {
+      const challenge = await requestChallenge({ action: 'SETTINGS_UPDATE', payload: patch }).unwrap();
+      if (!challenge.required) {
+        await persistSettings(patch);
+        return;
+      }
+      setChallengeId(challenge.challengeId ?? '');
+      setPreviewCode(challenge.previewCode ?? '');
+      setTwoFactorError('');
+      setPendingPatch(patch);
+      setTwoFactorOpen(true);
+    } catch {
+      dispatch(showToast('Could not start verification. Nothing was saved.', 'error'));
+    }
+  };
+
+  const confirmSettingsTwoFactor = async (code: string) => {
+    if (!pendingPatch || !challengeId) return;
+    await persistSettings({ ...pendingPatch, twoFactor: { challengeId, code } });
   };
 
   const retry = () => {
@@ -618,6 +661,21 @@ export default function SettingsWorkspace() {
           </div>
         </div>
       </Modal>
+
+      <TwoFactorDialog
+        open={twoFactorOpen}
+        busy={update.isLoading}
+        previewCode={previewCode}
+        error={twoFactorError}
+        title="Verify settings change"
+        description="Enter the 6-digit code emailed to you before saving these bank-wide changes."
+        onClose={() => {
+          setTwoFactorOpen(false);
+          setPendingPatch(null);
+          setTwoFactorError('');
+        }}
+        onConfirm={confirmSettingsTwoFactor}
+      />
     </div>
   );
 }

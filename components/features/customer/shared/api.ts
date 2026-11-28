@@ -5,7 +5,7 @@ import { useGetAccountsQuery, useGetAccountOverviewQuery } from '@/src/features/
 import { useGetTransactionsQuery, useCreateTransferMutation } from '@/src/features/transactions/api';
 import { useGetRequestsQuery, useCreateRequestMutation } from '@/src/features/requests/api';
 import { useGetLoansQuery, useGetLoanQuery, useCreateLoanMutation } from '@/src/features/loans/api';
-import { useGetCustomerAnalyticsQuery } from '@/src/features/analytics/api';
+import { useGetCustomerAnalyticsQuery, useGetCustomerDashboardQuery } from '@/src/features/analytics/api';
 import type {
   AccountDTO,
   AccountOverviewDTO,
@@ -36,6 +36,12 @@ type ListData<T> = {
 type AccountsHook = (arg?: unknown) => QueryState<ListData<AccountDTO>>;
 type OverviewHook = (arg: string | typeof skipToken) => QueryState<AccountOverviewDTO & Record<string, unknown>>;
 type AnalyticsHook = (arg: string | typeof skipToken) => QueryState<CustomerAnalyticsDTO & Record<string, unknown>>;
+type DashboardData = {
+  accounts?: AccountDTO[];
+  overview?: AccountOverviewDTO;
+  analytics?: CustomerAnalyticsDTO;
+} & Record<string, unknown>;
+type DashboardHook = (arg: { accountId?: string }) => QueryState<DashboardData>;
 type TransactionsHook = (arg: TransactionQuery) => QueryState<ListData<TransactionDTO>>;
 type RequestsHook = (arg: unknown) => QueryState<ListData<MoneyRequestDTO>>;
 type LoansHook = (arg: unknown) => QueryState<ListData<LoanDTO>>;
@@ -61,6 +67,7 @@ export type TransferPayload = {
   amountCents: number;
   description: string;
   pin: string;
+  twoFactor?: { challengeId: string; code: string };
 };
 
 export type RequestPayload = {
@@ -90,6 +97,7 @@ export type CustomerApiError = {
 const useAccountsBase = useGetAccountsQuery as unknown as AccountsHook;
 const useOverviewBase = useGetAccountOverviewQuery as unknown as OverviewHook;
 const useAnalyticsBase = useGetCustomerAnalyticsQuery as unknown as AnalyticsHook;
+const useDashboardBase = useGetCustomerDashboardQuery as unknown as DashboardHook;
 const useTransactionsBase = useGetTransactionsQuery as unknown as TransactionsHook;
 const useRequestsBase = useGetRequestsQuery as unknown as RequestsHook;
 const useLoansBase = useGetLoansQuery as unknown as LoansHook;
@@ -191,6 +199,14 @@ export function useCustomerAccountOverview(accountId?: string) {
 export function useCustomerAnalytics(accountId?: string) {
   const result = useAnalyticsBase(accountId ? accountId : skipToken);
   return { ...result, analytics: result.data ? (result.data as CustomerAnalyticsDTO) : null };
+}
+
+export function useCustomerDashboard(accountId?: string) {
+  const result = useDashboardBase(accountId ? { accountId } : {});
+  const accounts = unwrapItems<AccountDTO>(result.data?.accounts ?? []);
+  const overview = unwrapOverview(result.data?.overview ?? result.data);
+  const analytics = result.data?.analytics ?? (overview ? ({ ...overview, accounts } as CustomerAnalyticsDTO) : null);
+  return { ...result, accounts, overview, analytics };
 }
 
 export function useCustomerTransactions(params: TransactionQuery) {

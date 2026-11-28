@@ -147,7 +147,7 @@ export function FlagDialog({
 }) {
   const [reason, setReason] = useState('LARGE_TRANSACTION');
   const [note, setNote] = useState('');
-  const invalid = reason === 'OTHER' && note.trim().length === 0;
+  const invalid = note.trim().length === 0;
 
   return (
     <Modal open={open} onClose={onClose} title={title}>
@@ -156,7 +156,7 @@ export function FlagDialog({
         <Field label="Reason">
           <Dropdown value={reason} onChange={setReason} options={FLAG_REASONS} ariaLabel="Reason" />
         </Field>
-        <Field label="Note" error={invalid ? 'Add a note when the reason is Other.' : undefined}>
+        <Field label="Note" error={invalid ? 'Add a note before flagging.' : undefined}>
           <textarea className="input min-h-[100px] resize-y" value={note} onChange={(event) => setNote(event.target.value)} />
         </Field>
       </div>

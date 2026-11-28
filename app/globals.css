@@ -14,10 +14,29 @@
   --muted: #6f7a8b;
   --muted-d: #b4bcc8;
   --line: #e1e5eb;
+  --line-strong: #cfd5de;
   --canvas: #f4f6f9;
   --surface: #ffffff;
   --orange: #f28c28;
   --ease: cubic-bezier(.22, 1, .36, 1);
+}
+
+.dark {
+  --bg: #11151c;
+  --blue: #5a9cf5;
+  --blue-h: #76aef7;
+  --blue-d: #a8c9fb;
+  --blue-t: #1c2a3d;
+  --blue-l: #7aa9e8;
+  --ink: #e5e9ef;
+  --ink-soft: #c0c8d4;
+  --muted: #94a0b2;
+  --muted-d: #aab6c6;
+  --line: #2a3240;
+  --line-strong: #3a4556;
+  --canvas: #0d1118;
+  --surface: #171d26;
+  --orange: #ffab52;
 }
 
 * {
@@ -392,6 +411,57 @@ h4 {
   .info-value {
     @apply text-right font-semibold tabular;
     color: var(--ink);
+  }
+
+  .dark .bg-white,
+  .dark .btn-ghost,
+  .dark .btn-danger,
+  .dark .btn-white,
+  .dark .input,
+  .dark .drawer,
+  .dark .dialog {
+    background-color: var(--surface);
+  }
+
+  .dark .glass-nav {
+    background: rgba(23,29,38,.88);
+    box-shadow: 0 8px 32px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.3);
+  }
+
+  .dark .glass-nav nav :is(a, button):hover {
+    background-color: var(--blue-t);
+  }
+
+  .dark .table tbody tr:hover {
+    background: var(--blue-t);
+  }
+
+  .dark .skeleton {
+    background: linear-gradient(90deg, #202836 25%, #2b3545 50%, #202836 75%);
+  }
+
+  .dark .badge-success {
+    background: #1b3a2a;
+    color: #8fe0ae;
+  }
+
+  .dark .badge-pending {
+    background: #3a2f19;
+    color: #f5c878;
+  }
+
+  .dark .badge-danger {
+    background: #402327;
+    color: #ffadad;
+  }
+
+  .dark .badge-neutral {
+    background: #252c38;
+    color: var(--muted);
+  }
+
+  .dark .field-error {
+    color: #ffadad;
   }
 }
 

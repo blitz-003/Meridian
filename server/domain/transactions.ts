@@ -5,6 +5,8 @@ import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { nextTransactionReference } from './ids';
 import { createNotification } from './notifications';
+import { evaluateTransactionRules, getFailedPinThreshold, notifyFlagsRaised, type FlagRecord } from './fraud';
+import { sendNotificationEmail } from '@/server/mail/notify';
 import { transactionDto } from './accounts';
 
 export async function listTransactions(user: UserDTO, q: any): Promise<Paginated<TransactionDTO>> {
@@ -99,7 +101,11 @@ export async function createTransfer(args: {
     }
   }
 
-  return prisma.$transaction(async (tx) => {
+  let flags: FlagRecord[] = [];
+  let mailTargets: { sender?: string | null; recipient?: string | null; accountNumber?: string; reference?: string } = {};
+  let result: any;
+  try {
+    result = await prisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw<any[]>(Prisma.sql`SELECT id, number, "customerId", status, "balanceCents", "dailyLimitCents", "perTransferLimitCents", "minimumBalanceCents" FROM "accounts" WHERE id IN (${args.fromAccountId}, ${args.toAccountId ?? ''}) OR number = ${args.recipientAccountNumber ?? ''} FOR UPDATE`);
     const byId = new Map(rows.map((r) => [r.id, r]));
     const byNumber = new Map(rows.map((r) => [r.number, r]));
@@ -113,25 +119,27 @@ export async function createTransfer(args: {
     if (!to) throw apiError(404, 'NOT_FOUND', 'Recipient account not found.');
     if (to.id === from.id) throw apiError(422, 'INVALID_STATE', 'Cannot transfer to the same account.');
     if (to.status !== 'ACTIVE') throw apiError(422, to.status === 'FROZEN' ? 'ACCOUNT_FROZEN' : 'INVALID_STATE', 'Recipient account is not active.');
+    const recipientUser = await tx.user.findUnique({ where: { id: to.customerId }, select: { email: true } });
 
     const dbUser = await tx.user.findUnique({ where: { id: user.id } });
     if (!dbUser) throw apiError(401, 'UNAUTHENTICATED', 'Please sign in.');
+    const settings = await tx.bankSettings.findUnique({ where: { id: 'default' } });
+    const failedPinThreshold = getFailedPinThreshold(settings?.rulesJson);
     const pinOk = await bcrypt.compare(args.pin, dbUser.pinHash);
     if (!pinOk) {
       const failed = dbUser.failedPinAttempts + 1;
-      const update: any = { failedPinAttempts: failed >= 5 ? 0 : failed };
-      await tx.user.update({ where: { id: user.id }, data: update });
-      if (failed >= 5) {
+      const reached = failed >= failedPinThreshold;
+      await tx.user.update({ where: { id: user.id }, data: { failedPinAttempts: reached ? 0 : failed } });
+      if (reached) {
         const recentTx = await tx.transaction.findFirst({ where: { OR: [{ fromAccountId: from.id }, { toAccountId: from.id }], initiatedByUserId: user.id }, orderBy: { createdAt: 'desc' } });
         if (recentTx) {
-          await tx.flag.create({ data: { transactionId: recentTx.id, reason: 'FAILED_PIN', note: 'Five failed PIN attempts during transfer', flaggedByUserId: null, source: 'AUTOMATIC', status: 'OPEN' } });
+          flags = await evaluateTransactionRules({ tx, transactionId: recentTx.id, amountCents: 0, fromAccountId: from.id, toAccountId: to.id, initiatedByUserId: user.id, failedPinAttempts: failed });
         }
       }
       throw apiError(422, 'INVALID_PIN', 'The PIN you entered is incorrect.');
     }
     if (dbUser.failedPinAttempts !== 0) await tx.user.update({ where: { id: user.id }, data: { failedPinAttempts: 0 } });
 
-    const settings = await tx.bankSettings.findUnique({ where: { id: 'default' } });
     const fee = settings?.transferFeeCents ?? 0;
     const perTransferLimit = Math.min(from.perTransferLimitCents, settings?.maximumSingleTransactionCents ?? from.perTransferLimitCents);
     const dailyLimit = Math.min(from.dailyLimitCents, settings?.dailyTransferLimitCents ?? from.dailyLimitCents);
@@ -153,6 +161,7 @@ export async function createTransfer(args: {
     }
 
     const reference = nextTransactionReference();
+    mailTargets = { sender: dbUser.email, recipient: recipientUser?.email, accountNumber: to.number, reference };
     const fromBalanceAfter = from.balanceCents - totalDebit;
     const toBalanceAfter = to.balanceCents + args.amountCents;
 
@@ -196,8 +205,33 @@ export async function createTransfer(args: {
       ]
     });
 
-    await createNotification(tx, from.customerId, 'TRANSFER_COMPLETED', 'Transfer completed', `You sent $${(args.amountCents / 100).toFixed(2)} to ${to.number}.`, { transactionId: outTx.id });
-    await createNotification(tx, to.customerId, 'MONEY_RECEIVED', 'Money received', `You received $${(args.amountCents / 100).toFixed(2)} from ${from.number}.`, { transactionId: inTx.id });
+    flags = await evaluateTransactionRules({
+      tx,
+      transactionId: outTx.id,
+      amountCents: args.amountCents,
+      fromAccountId: from.id,
+      toAccountId: to.id,
+      initiatedByUserId: user.id
+    });
+
+    await createNotification(
+      tx,
+      from.customerId,
+      'TRANSFER_COMPLETED',
+      'Transfer completed',
+      `You sent $${(args.amountCents / 100).toFixed(2)} to ${to.number}.`,
+      { transactionId: outTx.id },
+      { eventKey: `transfer-completed:${outTx.id}` }
+    );
+    await createNotification(
+      tx,
+      to.customerId,
+      'MONEY_RECEIVED',
+      'Money received',
+      `You received $${(args.amountCents / 100).toFixed(2)} from ${from.number}.`,
+      { transactionId: inTx.id },
+      { eventKey: `money-received:${inTx.id}` }
+    );
     await tx.auditLog.create({ data: { actorId: user.id, action: 'TRANSFER_COMPLETED', entityType: 'Transaction', entityId: outTx.id, afterJson: { reference, from: from.id, to: to.id, amountCents: args.amountCents, feeCents: fee } as any } });
 
     return {
@@ -205,5 +239,24 @@ export async function createTransfer(args: {
       receiverTransaction: transactionDto(inTx, { accountId: to.id }),
       balances: { from: fromBalanceAfter, to: toBalanceAfter }
     };
-  });
+    });
+  } finally {
+    await notifyFlagsRaised(flags);
+  }
+
+  await Promise.all([
+    sendNotificationEmail({
+      to: mailTargets.sender,
+      template: 'transferCompleted',
+      data: { amountCents: args.amountCents, counterparty: mailTargets.accountNumber, reference: mailTargets.reference },
+      eventKey: `transfer-completed:${result.transaction.id}`
+    }),
+    sendNotificationEmail({
+      to: mailTargets.recipient,
+      template: 'moneyReceived',
+      data: { amountCents: args.amountCents, accountNumber: mailTargets.accountNumber, reference: mailTargets.reference },
+      eventKey: `money-received:${result.receiverTransaction.id}`
+    })
+  ]);
+  return result;
 }

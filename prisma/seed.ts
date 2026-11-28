@@ -11,6 +11,7 @@ const hash = (s: string) => bcrypt.hash(s, 10);
 async function reset() {
   await prisma.auditLog.deleteMany();
   await prisma.notification.deleteMany();
+  await (prisma as any).verificationChallenge.deleteMany();
   await prisma.flag.deleteMany();
   await prisma.repaymentScheduleItem.deleteMany();
   await prisma.loanNote.deleteMany();
@@ -73,13 +74,14 @@ async function main() {
       requireTwoFactor: false,
       sessionTimeoutMinutes: 30,
       failedLoginLockCount: 5,
+      twoFactorTransferThresholdCents: 10000000,
       rulesJson: [
         { key: 'LARGE_TRANSACTION', enabled: true, threshold: 500000 },
         { key: 'RAPID_TRANSFERS', enabled: true, threshold: 3 },
         { key: 'NEW_RECIPIENT', enabled: true, threshold: 1 },
         { key: 'FAILED_PIN', enabled: true, threshold: 5 }
       ] as any
-    }
+    } as any
   });
 
   const mkAcc = async (id: string, number: string, customerId: string, type: any, balanceCents: number) => prisma.bankAccount.create({ data: { id, number, customerId, type, status: 'ACTIVE', balanceCents, dailyLimitCents: settings.dailyTransferLimitCents, perTransferLimitCents: settings.maximumSingleTransactionCents, minimumBalanceCents: settings.minimumBalanceCents, openedAt: d('2025-01-15T00:00:00.000Z') } });
@@ -183,10 +185,10 @@ async function main() {
   const flaggedTx = await prisma.transaction.findFirst({ where: { fromAccountId: aSavings.id, type: 'FUND_TRANSFER', status: 'COMPLETED' }, orderBy: { amountCents: 'desc' } });
   if (flaggedTx) await prisma.flag.create({ data: { transactionId: flaggedTx.id, reason: 'LARGE_TRANSACTION', note: 'Amount above normal pattern', flaggedByUserId: nadia.id, source: 'STAFF', status: 'OPEN' } });
 
-  await prisma.notification.createMany({ data: [
-    { userId: amina.id, type: 'TRANSFER_COMPLETED', title: 'Transfer completed', body: 'Your recent transfer completed successfully.', relatedTransactionId: flaggedTx?.id ?? null, createdAt: d('2026-11-22T14:32:00.000Z') },
-    { userId: amina.id, type: 'LOAN_APPROVED', title: 'Loan approved', body: 'Your personal loan was approved.', relatedLoanId: loan.id, createdAt: d('2026-05-30T10:00:00.000Z') },
-    { userId: lamia.id, type: 'REQUEST_PENDING', title: 'Request submitted', body: 'Your withdrawal request is pending review.', createdAt: d('2026-11-24T08:00:00.000Z') }
+  await (prisma.notification as any).createMany({ data: [
+    { userId: amina.id, type: 'TRANSFER_COMPLETED', title: 'Transfer completed', body: 'Your recent transfer completed successfully.', relatedTransactionId: flaggedTx?.id ?? null, eventKey: `transfer-completed:${flaggedTx?.id ?? 'seed'}`, createdAt: d('2026-11-22T14:32:00.000Z') },
+    { userId: amina.id, type: 'LOAN_APPROVED', title: 'Loan approved', body: 'Your personal loan was approved.', relatedLoanId: loan.id, eventKey: `loan:${loan.id}:approved`, createdAt: d('2026-05-30T10:00:00.000Z') },
+    { userId: lamia.id, type: 'REQUEST_PENDING', title: 'Request submitted', body: 'Your withdrawal request is pending review.', eventKey: 'request:req_wd_1:pending', createdAt: d('2026-11-24T08:00:00.000Z') }
   ] });
 
   await prisma.auditLog.createMany({ data: [
